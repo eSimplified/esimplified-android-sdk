@@ -10,6 +10,8 @@ Kotlin SDK for integrating the eSimplified eSIM platform into Android applicatio
 
 **Coordinates:** `io.github.esimplified:android-sdk:3.8.1`
 
+**Integration guide (PDF):** [docs/eSimplified-Android-SDK-integration-guide.pdf](docs/eSimplified-Android-SDK-integration-guide.pdf) shows the journey as slides, from install to a working eSIM store, and ends with a list of every repository.
+
 That is the version this README describes. It adds `LocalizationRepository` for the tenant's supported currencies and languages, and `signInWithGoogleResponse` on `AuthRepository`, which says whether a Google sign-in created the account; nothing a caller writes has to change to take it.
 
 ## What the SDK covers

@@ -6,6 +6,8 @@ Documents `io.github.esimplified:android-sdk:3.8.1`, the version on Maven Centra
 
 For a shorter tour with worked examples, see [README.md](README.md). This document is the complete reference.
 
+For the same journey as slides, see the [Integration guide (PDF)](docs/eSimplified-Android-SDK-integration-guide.pdf).
+
 Upgrading from 1.x? Start with [Migrating from 1.x to 2.0](README.md#migrating-from-1x-to-20) in the README — money fields changed type, seven unused request types were removed (`EsimRequest`, `EsimPackageListRequest`, `OrderRequest`, `SearchBody`, `CustomerSignIn`, `AuthResponse`, `RewardActivationRequest`), and the compiler does not catch every call site.
 
 ---
