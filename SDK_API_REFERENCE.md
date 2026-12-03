@@ -6,6 +6,8 @@ Documents `io.github.esimplified:android-sdk:3.8.1`, the version on Maven Centra
 
 For a shorter tour with worked examples, see [README.md](README.md). This document is the complete reference.
 
+For the same journey as slides, see the [Integration guide (PDF)](docs/eSimplified-Android-SDK-integration-guide.pdf).
+
 Upgrading from 1.x? Start with [Migrating from 1.x to 2.0](README.md#migrating-from-1x-to-20) in the README — money fields changed type, seven unused request types were removed (`EsimRequest`, `EsimPackageListRequest`, `OrderRequest`, `SearchBody`, `CustomerSignIn`, `AuthResponse`, `RewardActivationRequest`), and the compiler does not catch every call site.
 
 ---
@@ -109,7 +111,7 @@ Gradle pins you to an exact version. `implementation("io.github.esimplified:andr
 | Something added | 2.1.0 → 2.2.0 | Nothing |
 | Something you call changed or went away | 2.1.0 → 3.0.0 | Update your code, then raise the version you depend on |
 
-Those numbers are illustrative. 3.5.0 is the version this document describes.
+Those numbers are illustrative. 3.8.1 is the version this document describes.
 
 The convention follows our commit messages. A `fix:` commit is a patch, a `feat:` commit is a minor, and the major only moves for a change that breaks **callers** — a method you call renamed, removed, or given a new required parameter. Such commits carry a `!`, as in `refactor(orders)!:`.
 
