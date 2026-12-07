@@ -8,35 +8,35 @@ import kotlinx.serialization.Serializable
 data class OrderInfo(
     val detail: String? = null,
     @SerialName("customer")
-    val customer: Customer,
+    val customer: Customer? = null,
     @SerialName("discount_amount")
-    val discountAmount: String,
+    val discountAmount: String? = null,
     @SerialName("discount_code")
-    val discountCode: String,
+    val discountCode: String? = null,
     @SerialName("esim")
-    val esim: EsimInfo,
+    val esim: EsimInfo? = null,
     @SerialName("final_price")
-    val finalPrice: String,
+    val finalPrice: String? = null,
     @SerialName("iccid")
-    val iccid: String,
+    val iccid: String? = null,
     @SerialName("order_type")
-    val orderType: String,
+    val orderType: String? = null,
     @SerialName("order_uuid")
     val orderUuid: String,
     @SerialName("package_id")
-    val packageId: String,
+    val packageId: String? = null,
     @SerialName("package_name")
-    val packageName: String,
+    val packageName: String? = null,
     @SerialName("package_type_id")
-    val packageTypeId: Int,
+    val packageTypeId: Int? = null,
     @SerialName("purchase_country")
-    val purchaseCountry: Country,
+    val purchaseCountry: Country? = null,
     @SerialName("purchase_currency")
-    val purchaseCurrency: String,
+    val purchaseCurrency: String? = null,
     @SerialName("purchase_date")
-    val purchaseDate: String,
+    val purchaseDate: String? = null,
     @SerialName("purchase_price")
-    val purchasePrice: String,
+    val purchasePrice: String? = null,
     @SerialName("qr_code")
-    val qrCode: QrCode
+    val qrCode: QrCode? = null
 )

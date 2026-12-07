@@ -46,7 +46,7 @@ dependencies {
 }
 
 mavenPublishing {
-    coordinates("io.github.esimplified", "android-sdk", "3.8.1")
+    coordinates("io.github.esimplified", "android-sdk", "4.0.0")
 
     pom {
         name.set("eSIMplified Android SDK")

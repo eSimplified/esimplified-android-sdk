@@ -219,7 +219,7 @@ class LoyaltyRepositoryImplTest {
 
         val response = repository.getMokafaaQuote(packageTypeId = 456, loyaltyPointsToUse = 200)
 
-        assertEquals("15.00", response.pricing.orderCurrency.total)
+        assertEquals("15.00", response.pricing?.orderCurrency?.total)
         val request = mockWebServer.takeRequest()
         assertEquals("/api/v2/payments/quote/", request.path)
         val body = request.body.readUtf8()

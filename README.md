@@ -8,11 +8,11 @@
 
 Kotlin SDK for integrating the eSimplified eSIM platform into Android applications. Provides typed repository interfaces for authentication, eSIM management, package browsing, orders, payments, and more. All networking, authentication, and token management are handled internally -- consuming apps interact only with clean Kotlin interfaces.
 
-**Coordinates:** `io.github.esimplified:android-sdk:3.8.1`
+**Coordinates:** `io.github.esimplified:android-sdk:4.0.0`
 
 **Integration guide (PDF):** [docs/eSimplified-Android-SDK-integration-guide.pdf](docs/eSimplified-Android-SDK-integration-guide.pdf) shows the journey as slides, from install to a working eSIM store, and ends with a list of every repository.
 
-That is the version this README describes. It adds `LocalizationRepository` for the tenant's supported currencies and languages, and `signInWithGoogleResponse` on `AuthRepository`, which says whether a Google sign-in created the account; nothing a caller writes has to change to take it.
+That is the version this README describes. It is a major release: values in response models that the API can leave out are now nullable, so a missing value comes back as `null` instead of failing the whole response. Code that reads those values has to handle `null`; the list is under [Changes in 4.0.0](#changes-in-400).
 
 ## What the SDK covers
 
@@ -81,7 +81,7 @@ The SDK is published to Maven Central. No extra repositories or authentication n
 ```kotlin
 // build.gradle.kts (app)
 dependencies {
-    implementation("io.github.esimplified:android-sdk:3.8.1")
+    implementation("io.github.esimplified:android-sdk:4.0.0")
 
     // Required. The SDK declares its own dependencies as `implementation`, so they
     // resolve at runtime but are NOT on your compile classpath. You call
@@ -108,7 +108,7 @@ Everything else the SDK needs — Retrofit, OkHttp, kotlinx.serialization, kotli
 
 ## Versioning
 
-The SDK follows semantic versioning, and Gradle pins you to an exact version. `implementation("io.github.esimplified:android-sdk:3.8.1")` resolves to 3.8.1 and nothing else — there are no version ranges and no BOM anywhere in these instructions, so no release reaches your build until someone edits that line. Nothing below can arrive unannounced; this section tells you what to expect when you do choose to raise the number.
+The SDK follows semantic versioning, and Gradle pins you to an exact version. `implementation("io.github.esimplified:android-sdk:4.0.0")` resolves to 4.0.0 and nothing else — there are no version ranges and no BOM anywhere in these instructions, so no release reaches your build until someone edits that line. Nothing below can arrive unannounced; this section tells you what to expect when you do choose to raise the number.
 
 | What changed | Version goes | What you do |
 |---|---|---|
@@ -116,7 +116,7 @@ The SDK follows semantic versioning, and Gradle pins you to an exact version. `i
 | Something added | 2.1.0 → 2.2.0 | Nothing |
 | Something you call changed or went away | 2.1.0 → 3.0.0 | Update your code, then raise the version you depend on |
 
-Those numbers are illustrative; 3.8.1 is the current release.
+Those numbers are illustrative; 4.0.0 is the current release.
 
 The convention maps straight onto our commit messages. A `fix:` commit is a patch, a `feat:` commit is a minor, and the major only moves for a change that breaks **callers** — a method you call renamed, removed, or given a new required parameter. Commits that break callers are marked with a `!`, as in `refactor(orders)!:`.
 
@@ -326,26 +326,26 @@ sdk/src/main/java/io/esimplified/sdk/
 
 Every money amount the API returns is exposed as a **`String`**, holding the server's decimal text verbatim (`"12.50"`). This matches the eSimplified iOS SDK field for field, and it means a price you render is exactly the price the server sent — no float rounding, no locale drift.
 
-Each money field has a companion `…Value: Double` accessor for arithmetic:
+Each money field has a companion `…Value: Double?` accessor for arithmetic. Both are `null` when the API leaves the amount out; the SDK does not put a zero in its place:
 
 ```kotlin
-Text("${plan.currencyObject.symbol}${plan.purchasePrice}")   // display: use the String
-val total = plan.purchasePriceValue * quantity                // arithmetic: use the …Value
+plan.purchasePrice?.let { Text("${plan.currencyObject.symbol}$it") }   // display: use the String
+val total = plan.purchasePriceValue?.let { it * quantity }             // arithmetic: use the …Value
 ```
 
 | Model | String field | `Double` accessor |
 |---|---|---|
-| `PackagePlan` | `price` | `priceValue: Double` |
+| `PackagePlan` | `price: String?` | `priceValue: Double?` |
 | `PackagePlan` | `discountedPrice: String?` | `discountedPriceValue: Double?` |
-| `PackagePlan` | `purchasePrice` (computed: `discountedPrice ?: price`) | `purchasePriceValue: Double` |
-| `OrderDetail` | `price` (`purchase_price`) | `priceValue: Double` |
-| `OrderDetail` | `finalPrice` | `finalPriceValue: Double` |
-| `OrderDetail` | `discountAmount` | `discountAmountValue: Double` |
+| `PackagePlan` | `purchasePrice: String?` (computed: `discountedPrice ?: price`) | `purchasePriceValue: Double?` |
+| `OrderDetail` | `price: String?` (`purchase_price`) | `priceValue: Double?` |
+| `OrderDetail` | `finalPrice: String?` | `finalPriceValue: Double?` |
+| `OrderDetail` | `discountAmount: String?` | `discountAmountValue: Double?` |
 | `Country` | `fromPrice: String?` | `fromPriceValue: Double?` |
 
 Decoding accepts either a JSON string (`"12.50"`) or a bare number (`12.5`) for these fields, so a backend that changes its mind about quoting will not break the client.
 
-`PackagePlan.convertedPrice` stays `Double?` — it is a `Double?` in the iOS SDK too. `OrderHistoryItem.finalPrice` / `purchasePrice` / `discountAmount` were already `String` before 2.0 and are unchanged; they have no `…Value` accessors, and neither does the iOS SDK's order-history model.
+`PackagePlan.convertedPrice` stays `Double?` — it is a `Double?` in the iOS SDK too. `OrderHistoryItem.finalPrice` / `purchasePrice` / `discountAmount` are `String?`; they have no `…Value` accessors, and neither does the iOS SDK's order-history model.
 
 ## All Models
 
@@ -1095,7 +1095,7 @@ To receive SDK lines deliberately, pass `logger` to `SdkConfig` — see [Logging
 
 ## Changes since 2.0.0
 
-The changes below are listed separately from the sections above, which describe 2.0 and its migration; everything here is in 3.8.1.
+The changes below are listed separately from the sections above, which describe 2.0 and its migration; everything here is in 4.0.0.
 
 ### Breaking change: `getOrdersPageResult` no longer has a default implementation
 
@@ -1140,6 +1140,38 @@ suspend fun getOrderHistory(
 Every existing call still compiles — `getOrderHistory()`, `getOrderHistory(true)` and `getOrderHistory(withLoyaltyPoints = true)` all resolve to it. The JVM signature changed, so recompile against the new version rather than swapping the AAR under an already-built app. If you implement `OrdersRepository` yourself, delete the now-duplicate override.
 
 One behaviour change: the two forms used to occupy separate cache entries even though they sent the identical request, so `getOrderHistory()` and `getOrderHistory(withLoyaltyPoints = false)` each did their own network call. They now share one entry.
+
+## Changes in 4.0.0
+
+### Breaking change: response values the API can leave out are nullable
+
+A response model used to fail to decode as a whole when one required value was missing or `null`. One package without a creation date failed the entire eSIM list. Those values are now nullable with a `null` default, so the rest of the response still arrives and the missing value reads as `null`. The SDK does not substitute `0`, `""` or `false` for a value it did not receive.
+
+**What you do:** recompile, and handle `null` wherever the compiler points. Hide the element or show your own placeholder; do not show or report a made-up number.
+
+| Model | Now nullable |
+|---|---|
+| `PackageDetail` | `dateCreatedEpoch` |
+| `PackagePlan` | `price`, `data`, `validityDays`, and the computed `priceValue`, `purchasePrice`, `purchasePriceValue` |
+| `OrderDetail` | `customerId`, `packageTypeId`, `packageDataSize`, `packageValidity`, `price`, `finalPrice`, `discountAmount`, and the computed `priceValue`, `finalPriceValue`, `discountAmountValue` |
+| `OrderHistoryItem` | `orderNumber`, `packageTypeId`, `finalPrice`, `purchasePrice`, `discountAmount` |
+| `OrderInfo` | every value except `orderUuid` |
+| `QrCode` | `imageBase64`, `imageUrl` |
+| `GiftCardPreviewResponse` | `giftCardPackage` |
+| `GiftCardPackage` | `packageTypeId` |
+| `KredsQuoteResponse` | `pricing` |
+| `KredsQuotePricing` | `orderCurrency` |
+| `KredsQuoteOrderCurrency`, `KredsQuoteUsdPricing`, `KredsQuotePreferredPricing` | `total` |
+| `KredsQuoteValue` | `amount` |
+| `MokafaaOtpInitiateResponse` | `sessionId`, `expiresAt` |
+
+Five values stay required. Four are the object's own identifier: `Customer.id`, `PackagePlan.packageTypeId`, `OrderInfo.orderUuid` and `OrderDetail.orderNumber`. The fifth is `PaymentMethodSetupIntent.clientSecret`, which the card sheet cannot open without. A response that lacks one of them still fails to decode, as before.
+
+Computed values follow their inputs. `PackagePlan.isFreePurchase` is `false` when there is no purchase price, meaning neither `discountedPrice` nor `price` arrived. `isUnlimited` is `false` when `data` is missing. For text that is present but not a number, `priceValue`, `purchasePriceValue`, `finalPriceValue` and `discountAmountValue` still return `0.0` and `discountedPriceValue` still returns `null`, as before.
+
+An order with missing values, other than its order number, now reaches you where the read used to fail. `getOrderDetails` returns it, and `OrderSettlement.Failed.order` carries it where it used to be `null`.
+
+Request bodies are unchanged. So are `CountryCode` and `RestrictedCountry`, which the SDK never decodes from an API response.
 
 ## Changes in 3.8.1
 
@@ -1357,7 +1389,7 @@ The published coordinate is `io.github.esimplified:android-sdk:<version>`, and t
 
 ```kotlin
 mavenPublishing {
-    coordinates("io.github.esimplified", "android-sdk", "3.8.1")
+    coordinates("io.github.esimplified", "android-sdk", "4.0.0")
 }
 ```
 

@@ -436,7 +436,7 @@ class OrdersRepositoryImplTest {
         val result = settle("uuid-1")
 
         assertTrue(result is OrderSettlement.Failed)
-        assertNull((result as OrderSettlement.Failed).order)
+        assertEquals("cancelled", (result as OrderSettlement.Failed).order?.orderStatus)
         assertEquals(2, mockWebServer.requestCount)
     }
 
@@ -627,7 +627,7 @@ class OrdersRepositoryImplTest {
                     "premium": false,
                     "sm_dp_address": "sm-dp.example.com"
                 },
-                "order_number": null,
+                "order_number": "not a number",
                 "order_uuid": "uuid-2",
                 "order_type": "BUY",
                 "package_id": "pkg-1",

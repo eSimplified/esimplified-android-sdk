@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class QrCode(
     @SerialName("image_base64")
-    val imageBase64: String,
+    val imageBase64: String? = null,
     @SerialName("image_url")
-    val imageUrl: String
+    val imageUrl: String? = null
 )

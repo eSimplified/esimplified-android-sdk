@@ -8,7 +8,7 @@ data class KredsQuoteResponse(
     @SerialName("package_type_id") val packageTypeId: Int? = null,
     @SerialName("currency") val currency: CurrencyObject? = null,
     @SerialName("preferred_currency") val preferredCurrency: CurrencyObject? = null,
-    @SerialName("pricing") val pricing: KredsQuotePricing,
+    @SerialName("pricing") val pricing: KredsQuotePricing? = null,
     @SerialName("points") val points: KredsQuotePoints = KredsQuotePoints(),
     @SerialName("notices") val notices: List<QuoteNotice>? = null,
 )
@@ -21,7 +21,7 @@ data class QuoteNotice(
 
 @Serializable
 data class KredsQuotePricing(
-    @SerialName("order_currency") val orderCurrency: KredsQuoteOrderCurrency,
+    @SerialName("order_currency") val orderCurrency: KredsQuoteOrderCurrency? = null,
     @SerialName("usd") val usd: KredsQuoteUsdPricing? = null,
     @SerialName("preferred_currency") val preferredCurrency: KredsQuotePreferredPricing? = null,
 )
@@ -33,7 +33,7 @@ data class KredsQuoteOrderCurrency(
     @SerialName("package_discount") val packageDiscount: String? = null,
     @SerialName("promo_discount") val promoDiscount: String? = null,
     @SerialName("points_applied") val pointsApplied: String? = null,
-    @SerialName("total") val total: String,
+    @SerialName("total") val total: String? = null,
     @SerialName("currency") val currency: CurrencyObject? = null,
 )
 
@@ -43,13 +43,13 @@ data class KredsQuoteUsdPricing(
     @SerialName("package_discount") val packageDiscount: String? = null,
     @SerialName("promo_discount") val promoDiscount: String? = null,
     @SerialName("points_applied") val pointsApplied: String? = null,
-    @SerialName("total") val total: String,
+    @SerialName("total") val total: String? = null,
     @SerialName("currency") val currency: CurrencyObject? = null,
 )
 
 @Serializable
 data class KredsQuotePreferredPricing(
-    @SerialName("total") val total: String,
+    @SerialName("total") val total: String? = null,
     @SerialName("currency") val currency: CurrencyObject? = null,
 )
 
@@ -64,6 +64,6 @@ data class KredsQuotePoints(
 
 @Serializable
 data class KredsQuoteValue(
-    @SerialName("amount") val amount: String,
+    @SerialName("amount") val amount: String? = null,
     @SerialName("currency") val currency: CurrencyObject = CurrencyObject(),
 )

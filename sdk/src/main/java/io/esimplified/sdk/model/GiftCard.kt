@@ -16,7 +16,7 @@ data class GiftCardPreviewRequest(
 @Serializable
 data class GiftCardPackage(
     @SerialName("package_type_id")
-    val packageTypeId: Int,
+    val packageTypeId: Int? = null,
     @SerialName("name")
     val name: String = "",
     @SerialName("country")
@@ -30,7 +30,7 @@ data class GiftCardPackage(
 @Serializable
 data class GiftCardPreviewResponse(
     @SerialName("package")
-    val giftCardPackage: GiftCardPackage
+    val giftCardPackage: GiftCardPackage? = null
 )
 
 // endregion
