@@ -1150,7 +1150,7 @@ Every type the SDK returns or accepts, with its Kotlin properties and the JSON k
 | priceValue | Double? | `price` parsed. `null` when `price` is `null` |
 | discountedPriceValue | Double? | `discountedPrice` parsed |
 | purchasePriceValue | Double? | `purchasePrice` parsed. `null` when `purchasePrice` is `null` |
-| isFreePurchase | Boolean | True if `purchasePriceValue` is 0. False when there is no price |
+| isFreePurchase | Boolean | True if `purchasePriceValue` is 0. False when `purchasePrice` is `null` |
 | hasDiscount | Boolean | True if discounted |
 
 ### AssignedEsim
