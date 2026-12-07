@@ -1153,7 +1153,7 @@ A response model used to fail to decode as a whole when one required value was m
 |---|---|
 | `PackageDetail` | `dateCreatedEpoch` |
 | `PackagePlan` | `price`, `data`, `validityDays`, and the computed `priceValue`, `purchasePrice`, `purchasePriceValue` |
-| `OrderDetail` | `customerId`, `orderNumber`, `packageTypeId`, `packageDataSize`, `packageValidity`, `price`, `finalPrice`, `discountAmount`, and the computed `priceValue`, `finalPriceValue`, `discountAmountValue` |
+| `OrderDetail` | `customerId`, `packageTypeId`, `packageDataSize`, `packageValidity`, `price`, `finalPrice`, `discountAmount`, and the computed `priceValue`, `finalPriceValue`, `discountAmountValue` |
 | `OrderHistoryItem` | `orderNumber`, `packageTypeId`, `finalPrice`, `purchasePrice`, `discountAmount` |
 | `OrderInfo` | every value except `orderUuid` |
 | `QrCode` | `imageBase64`, `imageUrl` |
@@ -1164,13 +1164,12 @@ A response model used to fail to decode as a whole when one required value was m
 | `KredsQuoteOrderCurrency`, `KredsQuoteUsdPricing`, `KredsQuotePreferredPricing` | `total` |
 | `KredsQuoteValue` | `amount` |
 | `MokafaaOtpInitiateResponse` | `sessionId`, `expiresAt` |
-| `PaymentMethodSetupIntent` | `clientSecret` |
 
-Three values stay required, because the object cannot be used without its own identifier: `Customer.id`, `PackagePlan.packageTypeId` and `OrderInfo.orderUuid`.
+Five values stay required. Four are the object's own identifier: `Customer.id`, `PackagePlan.packageTypeId`, `OrderInfo.orderUuid` and `OrderDetail.orderNumber`. The fifth is `PaymentMethodSetupIntent.clientSecret`, which the card sheet cannot open without. A response that lacks one of them still fails to decode, as before.
 
 Computed values follow their inputs. `PackagePlan.isFreePurchase` is `false` when there is no purchase price, meaning neither `discountedPrice` nor `price` arrived. `isUnlimited` is `false` when `data` is missing. For text that is present but not a number, `priceValue`, `purchasePriceValue`, `finalPriceValue` and `discountAmountValue` still return `0.0` and `discountedPriceValue` still returns `null`, as before.
 
-An order with missing values now reaches you where the read used to fail. `getOrderDetails` returns it, and `OrderSettlement.Failed.order` carries it where it used to be `null`.
+An order with missing values, other than its order number, now reaches you where the read used to fail. `getOrderDetails` returns it, and `OrderSettlement.Failed.order` carries it where it used to be `null`.
 
 Request bodies are unchanged. So are `CountryCode` and `RestrictedCountry`, which the SDK never decodes from an API response.
 
@@ -1245,7 +1244,7 @@ The default `awaitSettlement` body polls `getOrderDetailsResult` against a real-
 
 ### Saving and removing cards
 
-`createPaymentMethodSetupIntent()` posts `/customer/payment-methods/setup-intent/` with no body and returns `PaymentMethodSetupIntent(clientSecret, customerId, publishableKey)` for Stripe's card-collection sheet. `clientSecret` is `null` when the response has no `client_secret`; check it before opening the card sheet. `publishableKey` is null on a backend that does not send it. `deletePaymentMethod(paymentMethodId)` sends `DELETE /customer/payment-methods/{id}/` and returns `DeletePaymentMethodResponse(detail)`, the backend's confirmation (`"Payment method removed."`); any other status throws `SdkError.NetworkError` with that status and the backend's message.
+`createPaymentMethodSetupIntent()` posts `/customer/payment-methods/setup-intent/` with no body and returns `PaymentMethodSetupIntent(clientSecret, customerId, publishableKey)` for Stripe's card-collection sheet. `clientSecret` is required: a response without `client_secret` fails to decode rather than handing Stripe an empty secret. `publishableKey` is null on a backend that does not send it. `deletePaymentMethod(paymentMethodId)` sends `DELETE /customer/payment-methods/{id}/` and returns `DeletePaymentMethodResponse(detail)`, the backend's confirmation (`"Payment method removed."`); any other status throws `SdkError.NetworkError` with that status and the backend's message.
 
 ### Discounted stored-card charges
 

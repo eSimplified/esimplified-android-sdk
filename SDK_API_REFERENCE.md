@@ -757,7 +757,7 @@ Cached: `ORDERS_LIST_TTL` = 10 min, `ORDER_DETAIL_TTL` = 5 min. `SETTLEMENT_INTE
 
 **SavedPaymentMethod:** `paymentMethodId`, `cardBrand` (as the backend sends it, e.g. `"visa"`), `cardLast4`, `cardExpMonth: Int?`, `cardExpYear: Int?`.
 
-**PaymentMethodSetupIntent:** `clientSecret: String?` (`client_secret`, for Stripe's card sheet; `null` when the API leaves it out, so check it before opening the sheet), `customerId: String?` (`customer_id`), `publishableKey: String?` (`publishable_key`, null on a backend that does not send it).
+**PaymentMethodSetupIntent:** `clientSecret` (`client_secret`, for Stripe's card sheet; required, so a response without it fails to decode), `customerId: String?` (`customer_id`), `publishableKey: String?` (`publishable_key`, null on a backend that does not send it).
 
 **VerifyPaymentMethodRequest:** `paymentMethodId` (`payment_method_id`), `discountCode` (`discount_code`). Built internally by `verifyPaymentMethod` — you pass the two strings.
 
@@ -1194,7 +1194,7 @@ Every type the SDK returns or accepts, with its Kotlin properties and the JSON k
 | activationCode | String? | eSIM activation code |
 | finalPrice | String? | Final charged price, server text verbatim |
 | orderDate | String | Purchase date |
-| orderNumber | Int? | Order number |
+| orderNumber | Int | Order number |
 | orderStatus | String | Current status |
 | orderType | String | "buy" or "top-up" |
 | packageTypeId | Int? | Package type |
@@ -1953,7 +1953,7 @@ A Stripe SetupIntent for collecting a new card without charging it. Returned by 
 
 | Field | Type | Description |
 |-------|------|-------------|
-| clientSecret | String? | SetupIntent client secret (`client_secret`) for Stripe's card sheet. `null` when the API leaves it out; do not open the card sheet without it |
+| clientSecret | String | SetupIntent client secret (`client_secret`) for Stripe's card sheet. Required: a response without it fails to decode |
 | customerId | String? | Stripe customer id (`customer_id`) |
 | publishableKey | String? | Stripe publishable key (`publishable_key`). Null on a backend that does not send it |
 

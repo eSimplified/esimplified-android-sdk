@@ -108,14 +108,14 @@ class MissingValueDecodingTest {
     @Test
     fun `OrderDetail decodes without its money and package values`() {
         val detail = productionJson.decodeFromString<OrderDetail>(
-            """{"order_status": "COMPLETE", "package_name": "1 GB / 7 Days"}""",
+            """{"order_number": 1001, "order_status": "COMPLETE", "package_name": "1 GB / 7 Days"}""",
         )
 
+        assertEquals(1001, detail.orderNumber)
         assertEquals("COMPLETE", detail.orderStatus)
         assertNull(detail.customerId)
         assertNull(detail.discountAmount)
         assertNull(detail.finalPrice)
-        assertNull(detail.orderNumber)
         assertNull(detail.packageDataSize)
         assertNull(detail.packageTypeId)
         assertNull(detail.packageValidity)
@@ -128,7 +128,7 @@ class MissingValueDecodingTest {
     @Test
     fun `OrderDetail decodes a null money value as null`() {
         val detail = productionJson.decodeFromString<OrderDetail>(
-            """{"final_price": null, "purchase_price": "9.99", "discount_amount": 0}""",
+            """{"order_number": 1001, "final_price": null, "purchase_price": "9.99", "discount_amount": 0}""",
         )
 
         assertNull(detail.finalPrice)
@@ -262,16 +262,6 @@ class MissingValueDecodingTest {
         assertEquals("+9665****123", response.maskedPhoneNumber)
         assertNull(response.sessionId)
         assertNull(response.expiresAt)
-    }
-    // endregion
-
-    // region Payments
-    @Test
-    fun `PaymentMethodSetupIntent decodes without a client_secret`() {
-        val intent = productionJson.decodeFromString<PaymentMethodSetupIntent>("""{"customer_id": "cus_123"}""")
-
-        assertEquals("cus_123", intent.customerId)
-        assertNull(intent.clientSecret)
     }
     // endregion
 }

@@ -24,7 +24,8 @@ import org.junit.Test
  *
  * If this test fails, do not add the field to the allowlist to make it pass. A value in a response
  * model is nullable with a `null` default, so a missing value comes back as `null` and nothing is
- * made up in its place. Only an object's own primary identifier stays required.
+ * made up in its place. Only an object's own identifier, and the few entries listed below, stay
+ * required.
  */
 class SerializableModelGuardTest {
 
@@ -71,16 +72,18 @@ class SerializableModelGuardTest {
         "RestrictedFor.country_code",
     )
 
-    /** The object's own primary identifier. Without it the object cannot be addressed at all. */
+    /** The object's own identifier. Without it the object cannot be addressed at all. */
     private val identifiers = setOf(
         "Customer.customer_id",
+        "OrderDetail.order_number",
         "OrderInfo.order_uuid",
         "PackagePlan.package_type_id",
     )
 
-    /** The list envelope itself. */
+    /** The list envelope itself, and the secret the card sheet cannot open without. */
     private val structural = setOf(
         "BaseResponse.results",
+        "PaymentMethodSetupIntent.client_secret",
     )
 
     private val accepted: Set<String> =

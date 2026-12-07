@@ -79,7 +79,7 @@ data class OrderDetail(
     @Serializable(with = LenientStringSerializer::class)
     val finalPrice: String? = null,
     @SerialName("order_date") val orderDate: String = "",
-    @SerialName("order_number") val orderNumber: Int? = null,
+    @SerialName("order_number") val orderNumber: Int,
     @SerialName("order_status") val orderStatus: String = "",
     @SerialName("order_type") val orderType: String = "",
     @SerialName("package_data_size") val packageDataSize: Double? = null,
