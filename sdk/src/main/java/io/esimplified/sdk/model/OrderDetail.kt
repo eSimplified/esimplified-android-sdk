@@ -70,28 +70,28 @@ data class OrderDetail(
     @SerialName("activation_code") val activationCode: String? = null,
     @SerialName("country_code") val countryCode: String? = null,
     @SerialName("country_name") val countryName: String? = null,
-    @SerialName("customer_id") val customerId: String,
+    @SerialName("customer_id") val customerId: String? = null,
     @SerialName("discount_amount")
     @Serializable(with = LenientStringSerializer::class)
-    val discountAmount: String,
+    val discountAmount: String? = null,
     @SerialName("discount_code") val discountCode: String = "",
     @SerialName("final_price")
     @Serializable(with = LenientStringSerializer::class)
-    val finalPrice: String,
+    val finalPrice: String? = null,
     @SerialName("order_date") val orderDate: String = "",
-    @SerialName("order_number") val orderNumber: Int,
+    @SerialName("order_number") val orderNumber: Int? = null,
     @SerialName("order_status") val orderStatus: String = "",
     @SerialName("order_type") val orderType: String = "",
-    @SerialName("package_data_size") val packageDataSize: Double,
-    @SerialName("package_type_id") val packageTypeId: Int,
+    @SerialName("package_data_size") val packageDataSize: Double? = null,
+    @SerialName("package_type_id") val packageTypeId: Int? = null,
     @SerialName("package_name") val packageName: String = "",
-    @SerialName("package_validity") val packageValidity: Int,
+    @SerialName("package_validity") val packageValidity: Int? = null,
     @SerialName("password_reset_encoded") val passwordResetEncoded: String? = null,
     @SerialName("purchase_currency") val currency: String = "",
     @SerialName("purchase_currency_obj") val currencyObject: CurrencyObject = CurrencyObject(),
     @SerialName("purchase_price")
     @Serializable(with = LenientStringSerializer::class)
-    val price: String,
+    val price: String? = null,
     @SerialName("points_earned") val loyaltyPointsEarned: LoyaltyPointsDetail? = null,
     @SerialName("points_spent") val loyaltyPointsSpent: LoyaltyPointsDetail? = null,
     @SerialName("sm_dp_address") val smDpAddress: String? = null,
@@ -102,13 +102,13 @@ data class OrderDetail(
     @SerialName("package") val packageInfo: PackagePlan? = null
 ) {
     // region Money
-    val discountAmountValue: Double
-        get() = discountAmount.toDoubleOrNull() ?: 0.0
+    val discountAmountValue: Double?
+        get() = discountAmount?.let { it.toDoubleOrNull() ?: 0.0 }
 
-    val finalPriceValue: Double
-        get() = finalPrice.toDoubleOrNull() ?: 0.0
+    val finalPriceValue: Double?
+        get() = finalPrice?.let { it.toDoubleOrNull() ?: 0.0 }
 
-    val priceValue: Double
-        get() = price.toDoubleOrNull() ?: 0.0
+    val priceValue: Double?
+        get() = price?.let { it.toDoubleOrNull() ?: 0.0 }
     // endregion
 }

@@ -26,8 +26,8 @@ data class MokafaaOtpInitiateRequest(
 
 @Serializable
 data class MokafaaOtpInitiateResponse(
-    @SerialName("session_id") val sessionId: String,
-    @SerialName("expires_at") val expiresAt: String,
+    @SerialName("session_id") val sessionId: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
     @SerialName("masked_phone_number") val maskedPhoneNumber: String? = null,
 )
 

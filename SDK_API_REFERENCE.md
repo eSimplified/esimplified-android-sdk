@@ -2,7 +2,7 @@
 
 For client teams integrating the SDK into an Android app. Covers installation, configuration, every repository method available to you, and the full shape of every model the API returns.
 
-Documents `io.github.esimplified:android-sdk:3.8.1`, the version on Maven Central.
+Documents `io.github.esimplified:android-sdk:4.0.0`, the version on Maven Central.
 
 For a shorter tour with worked examples, see [README.md](README.md). This document is the complete reference.
 
@@ -77,7 +77,7 @@ The SDK is published to Maven Central, which every Gradle project already resolv
 ```kotlin
 // build.gradle.kts (app)
 dependencies {
-    implementation("io.github.esimplified:android-sdk:3.8.1")
+    implementation("io.github.esimplified:android-sdk:4.0.0")
     implementation("io.insert-koin:koin-android:4.1.1")
 }
 
@@ -103,7 +103,7 @@ Without it Android refuses the socket and every call fails with a `SecurityExcep
 
 ## 3b. Which versions you will receive
 
-Gradle pins you to an exact version. `implementation("io.github.esimplified:android-sdk:3.8.1")` resolves to 3.8.1 and nothing else — there are no version ranges and no BOM in these instructions — so a new release never reaches your build until someone on your team edits that number. Nothing in this section can happen to you without that edit; it describes what you are choosing between when you make it.
+Gradle pins you to an exact version. `implementation("io.github.esimplified:android-sdk:4.0.0")` resolves to 4.0.0 and nothing else — there are no version ranges and no BOM in these instructions — so a new release never reaches your build until someone on your team edits that number. Nothing in this section can happen to you without that edit; it describes what you are choosing between when you make it.
 
 | What changed | Version goes | What you do |
 |---|---|---|
@@ -111,7 +111,7 @@ Gradle pins you to an exact version. `implementation("io.github.esimplified:andr
 | Something added | 2.1.0 → 2.2.0 | Nothing |
 | Something you call changed or went away | 2.1.0 → 3.0.0 | Update your code, then raise the version you depend on |
 
-Those numbers are illustrative. 3.8.1 is the version this document describes.
+Those numbers are illustrative. 4.0.0 is the version this document describes.
 
 The convention follows our commit messages. A `fix:` commit is a patch, a `feat:` commit is a minor, and the major only moves for a change that breaks **callers** — a method you call renamed, removed, or given a new required parameter. Such commits carry a `!`, as in `refactor(orders)!:`.
 
@@ -757,7 +757,7 @@ Cached: `ORDERS_LIST_TTL` = 10 min, `ORDER_DETAIL_TTL` = 5 min. `SETTLEMENT_INTE
 
 **SavedPaymentMethod:** `paymentMethodId`, `cardBrand` (as the backend sends it, e.g. `"visa"`), `cardLast4`, `cardExpMonth: Int?`, `cardExpYear: Int?`.
 
-**PaymentMethodSetupIntent:** `clientSecret` (`client_secret`, for Stripe's card sheet; required, so a response without it fails to decode), `customerId: String?` (`customer_id`), `publishableKey: String?` (`publishable_key`, null on a backend that does not send it).
+**PaymentMethodSetupIntent:** `clientSecret: String?` (`client_secret`, for Stripe's card sheet; `null` when the API leaves it out, so check it before opening the sheet), `customerId: String?` (`customer_id`), `publishableKey: String?` (`publishable_key`, null on a backend that does not send it).
 
 **VerifyPaymentMethodRequest:** `paymentMethodId` (`payment_method_id`), `discountCode` (`discount_code`). Built internally by `verifyPaymentMethod` — you pass the two strings.
 
@@ -1120,16 +1120,16 @@ Every type the SDK returns or accepts, with its Kotlin properties and the JSON k
 | Field | Type | Description |
 |-------|------|-------------|
 | name | String | Package name |
-| price | String | Full price, server text verbatim |
+| price | String? | Full price, server text verbatim. `null` when the API leaves it out |
 | convertedPrice | Double? | Price in the user's currency (still a `Double?`) |
-| data | Double | Data in GB (-1 = unlimited) |
+| data | Double? | Data in GB (-1 = unlimited). `null` when the API leaves it out |
 | country | Country | Associated country |
 | currency | String | Currency code |
 | currencyObject | CurrencyObject | Currency details |
 | planType | String | Plan type |
 | network | List\<String\>? | Carrier networks the plan roams on |
 | packageSlug | String | URL slug |
-| validityDays | Long | Validity in days |
+| validityDays | Long? | Validity in days. `null` when the API leaves it out |
 | packageTypeId | Long | Unique package ID |
 | supportedCountries | List\<SupportedCountry\> | Countries covered |
 | discountedPrice | String? | Discounted price, server text verbatim |
@@ -1145,12 +1145,12 @@ Every type the SDK returns or accepts, with its Kotlin properties and the JSON k
 | discountPercentage | String? | Discount percentage as server text (`discount_percentage`) |
 | promoCode | CheckoutCouponResponse? | The promo code already applied to this price, if any (`promo_code`) |
 | **Computed properties** | — | Derived in Kotlin from the fields above; not part of the JSON |
-| isUnlimited | Boolean | True if data is -1 |
-| purchasePrice | String | `discountedPrice ?: price` |
-| priceValue | Double | `price` parsed |
+| isUnlimited | Boolean | True if data is -1. False when `data` is `null` |
+| purchasePrice | String? | `discountedPrice ?: price`. `null` when both are `null` |
+| priceValue | Double? | `price` parsed. `null` when `price` is `null` |
 | discountedPriceValue | Double? | `discountedPrice` parsed |
-| purchasePriceValue | Double | `purchasePrice` parsed |
-| isFreePurchase | Boolean | True if `purchasePriceValue` is 0 |
+| purchasePriceValue | Double? | `purchasePrice` parsed. `null` when `purchasePrice` is `null` |
+| isFreePurchase | Boolean | True if `purchasePriceValue` is 0. False when there is no price |
 | hasDiscount | Boolean | True if discounted |
 
 ### AssignedEsim
@@ -1192,25 +1192,25 @@ Every type the SDK returns or accepts, with its Kotlin properties and the JSON k
 | qrCode | String? | QR code string |
 | qrCodeImageBase64 | String? | QR code as base64 image |
 | activationCode | String? | eSIM activation code |
-| finalPrice | String | Final charged price, server text verbatim |
+| finalPrice | String? | Final charged price, server text verbatim |
 | orderDate | String | Purchase date |
-| orderNumber | Int | Order number |
+| orderNumber | Int? | Order number |
 | orderStatus | String | Current status |
 | orderType | String | "buy" or "top-up" |
-| packageTypeId | Int | Package type |
+| packageTypeId | Int? | Package type |
 | packageName | String | Package name |
-| packageDataSize | Double | Data size |
-| packageValidity | Int | Validity days |
+| packageDataSize | Double? | Data size |
+| packageValidity | Int? | Validity days |
 | currency | String | Currency code |
 | currencyObject | CurrencyObject | Currency details |
-| price | String | Original price (`purchase_price`), server text verbatim |
-| discountAmount | String | Discount applied, server text verbatim |
+| price | String? | Original price (`purchase_price`), server text verbatim |
+| discountAmount | String? | Discount applied, server text verbatim |
 | discountCode | String | Promo code used |
 | paymentMethod | PaymentMethod | How it was paid |
 | paymentStatus | String? | Payment status (`payment_status`); absent on orders that do not report one |
 | loyaltyPointsEarned | LoyaltyPointsDetail? | Kreds earned |
 | loyaltyPointsSpent | LoyaltyPointsDetail? | Kreds spent |
-| customerId | String | Customer the order belongs to (`customer_id`) |
+| customerId | String? | Customer the order belongs to (`customer_id`) |
 | countryCode | String? | Destination country code (`country_code`) |
 | countryName | String? | Destination country name (`country_name`) |
 | smDpAddress | String? | SM-DP+ server address — half of what the eSIM install needs (`sm_dp_address`) |
@@ -1221,9 +1221,9 @@ Every type the SDK returns or accepts, with its Kotlin properties and the JSON k
 | detail | String? | Message returned instead of an order when the lookup failed |
 | passwordResetEncoded | String? | Token for the set-a-password flow after a guest purchase (`password_reset_encoded`) |
 | **Computed properties** | — | Derived in Kotlin from the fields above; not part of the JSON |
-| priceValue | Double | `price` parsed |
-| finalPriceValue | Double | `finalPrice` parsed |
-| discountAmountValue | Double | `discountAmount` parsed |
+| priceValue | Double? | `price` parsed. `null` when `price` is `null` |
+| finalPriceValue | Double? | `finalPrice` parsed. `null` when `finalPrice` is `null` |
+| discountAmountValue | Double? | `discountAmount` parsed. `null` when `discountAmount` is `null` |
 
 ### OrderSettlement
 
@@ -1405,7 +1405,7 @@ The package a gift-card PIN unlocks. Returned inside `GiftCardPreviewResponse` a
 
 | Field | Type | Description |
 |-------|------|-------------|
-| packageTypeId | Int | Package type id (`package_type_id`) |
+| packageTypeId | Int? | Package type id (`package_type_id`) |
 | name | String | Package name, e.g. "France 3 GB 30 Days"; empty when the API omits it |
 | country | String? | ISO country code the plan covers, e.g. "FR" |
 | data | String? | Data allowance as text, e.g. "3 GB" |
@@ -1417,7 +1417,7 @@ Returned by `VouchersRepository.previewGiftCard`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| giftCardPackage | GiftCardPackage | The package the PIN unlocks (`package` on the wire) |
+| giftCardPackage | GiftCardPackage? | The package the PIN unlocks (`package` on the wire). `null` when the API leaves it out |
 
 ### GiftCardRedeemResponse
 
@@ -1756,7 +1756,7 @@ Per-package usage and validity on an `AssignedEsim`. Byte and gigabyte counters 
 | dateTerminatedEpoch | Long? | Termination, Unix epoch seconds |
 | supportedCountries | List\<SupportedCountry\> | Countries this package covers |
 | dateCreatedUTC | String? | Creation timestamp, UTC text |
-| dateCreatedEpoch | Long | Creation, Unix epoch seconds |
+| dateCreatedEpoch | Long? | Creation, Unix epoch seconds |
 | packageCountryName | String | Country the package was sold for |
 | packageCountryCode | String? | ISO code of that country |
 | voiceUsageRemainingSeconds | Long | Voice seconds remaining |
@@ -1820,8 +1820,8 @@ How many times an eSIM profile may be re-downloaded. Reached via `EsimProfile.po
 
 | Field | Type | Description |
 |-------|------|-------------|
-| imageBase64 | String | QR code PNG as base64 |
-| imageUrl | String | Hosted URL for the same QR code |
+| imageBase64 | String? | QR code PNG as base64 |
+| imageUrl | String? | Hosted URL for the same QR code |
 
 ### RestrictedCountry
 
@@ -1853,20 +1853,20 @@ A country with purchase restrictions. Public, but not returned by any repository
 
 ### OrderHistoryItem
 
-A summary order for history lists. Its money fields are server-verbatim `String`s and, unlike `OrderDetail`, have **no** `…Value: Double` companions — parse them yourself if you need arithmetic.
+A summary order for history lists. Its money fields are server-verbatim `String?`s and, unlike `OrderDetail`, have **no** `…Value: Double` companions — parse them yourself if you need arithmetic.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | esim | EsimInfo | eSIM issued for this order |
-| orderNumber | Int | Human-facing order number |
+| orderNumber | Int? | Human-facing order number |
 | orderUUID | String | Order UUID, the key for `getOrderDetails` |
 | orderType | String | `buy` or `top-up` |
 | packageId | String | Package identifier |
 | packageName | String | Package display name |
-| packageTypeId | Int | Package type identifier |
-| finalPrice | String | Amount charged, verbatim decimal text |
-| purchasePrice | String | List price before discount, verbatim decimal text |
-| discountAmount | String | Discount applied, verbatim decimal text |
+| packageTypeId | Int? | Package type identifier |
+| finalPrice | String? | Amount charged, verbatim decimal text |
+| purchasePrice | String? | List price before discount, verbatim decimal text |
+| discountAmount | String? | Discount applied, verbatim decimal text |
 | discountCode | String | Promo code used |
 | purchaseDate | String | Purchase timestamp |
 | purchaseCurrency | String | Currency ISO code |
@@ -1892,27 +1892,27 @@ A summary order for history lists. Its money fields are server-verbatim `String`
 
 ### OrderInfo
 
-A standalone order view. Public, but not returned by any repository method in 2.0.0 — use `OrderDetail` from `OrdersRepository.getOrderDetails`. Money fields are verbatim `String`s with no `…Value` companions.
+A standalone order view. Public, but not returned by any repository method in 2.0.0 — use `OrderDetail` from `OrdersRepository.getOrderDetails`. Money fields are verbatim `String?`s with no `…Value` companions.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | detail | String? | Backend detail message |
-| customer | Customer | Purchasing customer |
-| esim | EsimInfo | eSIM issued |
-| qrCode | QrCode | QR code for installation |
-| iccid | String | ICCID |
-| orderType | String | `buy` or `top-up` |
-| orderUuid | String | Order UUID |
-| packageId | String | Package identifier |
-| packageName | String | Package display name |
-| packageTypeId | Int | Package type identifier |
-| discountAmount | String | Discount applied, verbatim decimal text |
-| discountCode | String | Promo code used |
-| finalPrice | String | Amount charged, verbatim decimal text |
-| purchasePrice | String | List price, verbatim decimal text |
-| purchaseCountry | Country | Country the purchase was made from |
-| purchaseCurrency | String | Currency ISO code |
-| purchaseDate | String | Purchase timestamp |
+| customer | Customer? | Purchasing customer |
+| esim | EsimInfo? | eSIM issued |
+| qrCode | QrCode? | QR code for installation |
+| iccid | String? | ICCID |
+| orderType | String? | `buy` or `top-up` |
+| orderUuid | String | Order UUID. The one required value |
+| packageId | String? | Package identifier |
+| packageName | String? | Package display name |
+| packageTypeId | Int? | Package type identifier |
+| discountAmount | String? | Discount applied, verbatim decimal text |
+| discountCode | String? | Promo code used |
+| finalPrice | String? | Amount charged, verbatim decimal text |
+| purchasePrice | String? | List price, verbatim decimal text |
+| purchaseCountry | Country? | Country the purchase was made from |
+| purchaseCurrency | String? | Currency ISO code |
+| purchaseDate | String? | Purchase timestamp |
 
 ### PaymentRequest
 
@@ -1953,7 +1953,7 @@ A Stripe SetupIntent for collecting a new card without charging it. Returned by 
 
 | Field | Type | Description |
 |-------|------|-------------|
-| clientSecret | String | SetupIntent client secret (`client_secret`) for Stripe's card sheet. Required: a response without it fails to decode |
+| clientSecret | String? | SetupIntent client secret (`client_secret`) for Stripe's card sheet. `null` when the API leaves it out; do not open the card sheet without it |
 | customerId | String? | Stripe customer id (`customer_id`) |
 | publishableKey | String? | Stripe publishable key (`publishable_key`). Null on a backend that does not send it |
 
@@ -2006,7 +2006,7 @@ Built internally by `getKredsQuote` and `getMokafaaQuote`.
 | packageTypeId | Int? | Package quoted |
 | currency | CurrencyObject? | Order currency |
 | preferredCurrency | CurrencyObject? | Customer's preferred currency |
-| pricing | KredsQuotePricing | Price breakdown. Always present |
+| pricing | KredsQuotePricing? | Price breakdown. `null` when the API leaves it out |
 | points | KredsQuotePoints | Points breakdown. Defaults to an empty breakdown |
 | notices | List\<QuoteNotice\>? | Server-side warnings to surface to the user |
 
@@ -2021,7 +2021,7 @@ Built internally by `getKredsQuote` and `getMokafaaQuote`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| orderCurrency | KredsQuoteOrderCurrency | Breakdown in the order's own currency. Always present |
+| orderCurrency | KredsQuoteOrderCurrency? | Breakdown in the order's own currency. `null` when the API leaves it out |
 | usd | KredsQuoteUsdPricing? | The same breakdown in USD |
 | preferredCurrency | KredsQuotePreferredPricing? | Total in the customer's preferred currency |
 
@@ -2034,7 +2034,7 @@ Built internally by `getKredsQuote` and `getMokafaaQuote`.
 | packageDiscount | String? | Package-level discount, verbatim text |
 | promoDiscount | String? | Promo code discount, verbatim text |
 | pointsApplied | String? | Value covered by points, verbatim text |
-| total | String | Amount payable, verbatim text. Always present |
+| total | String? | Amount payable, verbatim text |
 | currency | CurrencyObject? | Currency these amounts are in |
 
 ### KredsQuoteUsdPricing
@@ -2047,14 +2047,14 @@ Same shape as `KredsQuoteOrderCurrency` without the exchange rate.
 | packageDiscount | String? | Package-level discount, verbatim text |
 | promoDiscount | String? | Promo code discount, verbatim text |
 | pointsApplied | String? | Value covered by points, verbatim text |
-| total | String | Amount payable in USD, verbatim text. Always present |
+| total | String? | Amount payable in USD, verbatim text |
 | currency | CurrencyObject? | Currency, USD |
 
 ### KredsQuotePreferredPricing
 
 | Field | Type | Description |
 |-------|------|-------------|
-| total | String | Amount payable in the preferred currency, verbatim text. Always present |
+| total | String? | Amount payable in the preferred currency, verbatim text |
 | currency | CurrencyObject? | The preferred currency |
 
 ### KredsQuotePoints
@@ -2071,7 +2071,7 @@ Same shape as `KredsQuoteOrderCurrency` without the exchange rate.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| amount | String | Verbatim decimal text. Always present |
+| amount | String? | Verbatim decimal text |
 | currency | CurrencyObject | Currency. Defaults to an empty `CurrencyObject` |
 
 ### LoyaltyPointsOriginal
@@ -2104,8 +2104,8 @@ Built internally by `initiateMokafaaOtp`. Its nested constants are the values yo
 
 | Field | Type | Description |
 |-------|------|-------------|
-| sessionId | String | Session to pass to `validateMokafaaOtp` |
-| expiresAt | String | When the session expires — drive your countdown from this, not a fixed timer |
+| sessionId | String? | Session to pass to `validateMokafaaOtp`. `null` when the API leaves it out; there is then no session to validate |
+| expiresAt | String? | When the session expires — drive your countdown from this, not a fixed timer |
 | maskedPhoneNumber | String? | Masked number the SMS went to, for display |
 
 ### MokafaaOtpValidateRequest

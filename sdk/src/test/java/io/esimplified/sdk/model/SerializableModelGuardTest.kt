@@ -22,9 +22,9 @@ import org.junit.Test
  * walks the serial descriptor graph of every model reachable from the API surface and fails when it
  * finds one that has not been deliberately accepted below.
  *
- * If this test fails, do not add the field to the allowlist to make it pass. Decide first whether the
- * API can send `null` or omit it, and prefer giving the property a neutral default (which keeps the
- * public type intact) or making it nullable.
+ * If this test fails, do not add the field to the allowlist to make it pass. A value in a response
+ * model is nullable with a `null` default, so a missing value comes back as `null` and nothing is
+ * made up in its place. Only an object's own primary identifier stays required.
  */
 class SerializableModelGuardTest {
 
@@ -53,11 +53,11 @@ class SerializableModelGuardTest {
     )
 
     /**
-     * No decode path today. CountryCode comes from a bundled asset behind its own runCatching.
-     * OrderInfo and QrCode hang off getOrderInfoBy, which no repository calls. RestrictedCountry is
-     * decoded by the app from remote config, never by the SDK.
+     * Not decoded from an API response. CountryCode is parsed from a list the integrator ships,
+     * behind its own runCatching. RestrictedCountry is decoded by the app from remote config, never
+     * by the SDK.
      */
-    private val notDecodedBySdk = setOf(
+    private val notDecodedFromApi = setOf(
         "CountryCode.code",
         "CountryCode.dial_code",
         "CountryCode.flag",
@@ -65,78 +65,26 @@ class SerializableModelGuardTest {
         "CountryCode.limit",
         "CountryCode.name",
         "CountryCode.pattern",
-        "OrderInfo.customer",
-        "OrderInfo.discount_amount",
-        "OrderInfo.discount_code",
-        "OrderInfo.esim",
-        "OrderInfo.final_price",
-        "OrderInfo.iccid",
-        "OrderInfo.order_type",
-        "OrderInfo.order_uuid",
-        "OrderInfo.package_id",
-        "OrderInfo.package_name",
-        "OrderInfo.package_type_id",
-        "OrderInfo.purchase_country",
-        "OrderInfo.purchase_currency",
-        "OrderInfo.purchase_date",
-        "OrderInfo.purchase_price",
-        "OrderInfo.qr_code",
-        "QrCode.image_base64",
-        "QrCode.image_url",
         "RestrictedCountry.country_code",
         "RestrictedCountry.restriction_type",
         "RestrictedFor.country_name",
         "RestrictedFor.country_code",
     )
 
-    /**
-     * Money and epoch values. A silent 0.0 or "" here shows the customer a wrong price or date, which
-     * is worse than a loud failure, and the type of each is pending an owner decision.
-     */
-    private val moneyAndEpoch = setOf(
-        "KredsQuoteOrderCurrency.total",
-        "KredsQuotePreferredPricing.total",
-        "KredsQuoteUsdPricing.total",
-        "KredsQuoteValue.amount",
-        "OrderDetail.discount_amount",
-        "OrderDetail.final_price",
-        "OrderDetail.package_data_size",
-        "OrderDetail.purchase_price",
-        "OrderHistoryItem.discount_amount",
-        "OrderHistoryItem.final_price",
-        "OrderHistoryItem.purchase_price",
-        "PackageDetail.date_created_epoch",
-        "PackagePlan.data_GB",
-        "PackagePlan.price",
-    )
-
-    /** Identity and routing keys. A blank one would silently mis-address a request or a cache entry. */
+    /** The object's own primary identifier. Without it the object cannot be addressed at all. */
     private val identifiers = setOf(
         "Customer.customer_id",
-        "GiftCardPackage.package_type_id",
-        "OrderDetail.customer_id",
-        "OrderDetail.order_number",
-        "OrderDetail.package_type_id",
-        "OrderDetail.package_validity",
-        "OrderHistoryItem.order_number",
-        "OrderHistoryItem.package_type_id",
+        "OrderInfo.order_uuid",
         "PackagePlan.package_type_id",
-        "PackagePlan.validity_days",
     )
 
-    /** The payload itself, or a token the flow cannot continue without. */
+    /** The list envelope itself. */
     private val structural = setOf(
         "BaseResponse.results",
-        "GiftCardPreviewResponse.package",
-        "KredsQuotePricing.order_currency",
-        "KredsQuoteResponse.pricing",
-        "MokafaaOtpInitiateResponse.expires_at",
-        "MokafaaOtpInitiateResponse.session_id",
-        "PaymentMethodSetupIntent.client_secret",
     )
 
     private val accepted: Set<String> =
-        outboundRequests + notDecodedBySdk + moneyAndEpoch + identifiers + structural
+        outboundRequests + notDecodedFromApi + identifiers + structural
     // endregion
 
     // region Roots
@@ -235,7 +183,7 @@ class SerializableModelGuardTest {
         val unexpected = (findings - accepted).sorted()
         assertTrue(
             "These properties are non-null with no default, so a null from the API fails the whole " +
-                "response instead of just the field. Give each a neutral default or make it nullable: " +
+                "response instead of just the field. Make each nullable with a null default: " +
                 unexpected.joinToString(", "),
             unexpected.isEmpty(),
         )

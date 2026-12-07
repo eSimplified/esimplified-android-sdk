@@ -213,11 +213,11 @@ class ModelDecodingTest {
     fun `GiftCardPreviewResponse decodes the unlocked package`() {
         val payload = """{"package":{"package_type_id":990282,"name":"France 3 GB 30 Days","country":"FR","data":"3 GB","validity_days":30}}"""
         val r = json.decodeFromString<GiftCardPreviewResponse>(payload)
-        assertEquals(990282, r.giftCardPackage.packageTypeId)
-        assertEquals("France 3 GB 30 Days", r.giftCardPackage.name)
-        assertEquals("FR", r.giftCardPackage.country)
-        assertEquals("3 GB", r.giftCardPackage.data)
-        assertEquals(30, r.giftCardPackage.validityDays)
+        assertEquals(990282, r.giftCardPackage?.packageTypeId)
+        assertEquals("France 3 GB 30 Days", r.giftCardPackage?.name)
+        assertEquals("FR", r.giftCardPackage?.country)
+        assertEquals("3 GB", r.giftCardPackage?.data)
+        assertEquals(30, r.giftCardPackage?.validityDays)
     }
 
     @Test
@@ -1390,28 +1390,28 @@ class ModelDecodingTest {
     fun `PackagePlan keeps a string price verbatim and exposes its value`() {
         val plan = productionJson.decodeFromString<PackagePlan>(packagePlanJson(price = "\"899.00\""))
         assertEquals("899.00", plan.price)
-        assertEquals(899.0, plan.priceValue, 0.0001)
+        assertEquals(899.0, plan.priceValue!!, 0.0001)
     }
 
     @Test
     fun `PackagePlan keeps a zero-decimal string price verbatim`() {
         val plan = productionJson.decodeFromString<PackagePlan>(packagePlanJson(price = "\"1500\""))
         assertEquals("1500", plan.price)
-        assertEquals(1500.0, plan.priceValue, 0.0001)
+        assertEquals(1500.0, plan.priceValue!!, 0.0001)
     }
 
     @Test
     fun `PackagePlan decodes a bare decimal price as its literal text`() {
         val plan = productionJson.decodeFromString<PackagePlan>(packagePlanJson(price = "9.99"))
         assertEquals("9.99", plan.price)
-        assertEquals(9.99, plan.priceValue, 0.0001)
+        assertEquals(9.99, plan.priceValue!!, 0.0001)
     }
 
     @Test
     fun `PackagePlan decodes a bare integer price as its literal text`() {
         val plan = productionJson.decodeFromString<PackagePlan>(packagePlanJson(price = "1500"))
         assertEquals("1500", plan.price)
-        assertEquals(1500.0, plan.priceValue, 0.0001)
+        assertEquals(1500.0, plan.priceValue!!, 0.0001)
     }
 
     @Test
@@ -1420,7 +1420,7 @@ class ModelDecodingTest {
         assertNull(plan.discountedPrice)
         assertNull(plan.discountedPriceValue)
         assertEquals("899.00", plan.purchasePrice)
-        assertEquals(899.0, plan.purchasePriceValue, 0.0001)
+        assertEquals(899.0, plan.purchasePriceValue!!, 0.0001)
         assertFalse(plan.hasDiscount)
         assertFalse(plan.isFreePurchase)
     }
@@ -1433,7 +1433,7 @@ class ModelDecodingTest {
         assertEquals("539.00", plan.discountedPrice)
         assertEquals(539.0, plan.discountedPriceValue!!, 0.0001)
         assertEquals("539.00", plan.purchasePrice)
-        assertEquals(539.0, plan.purchasePriceValue, 0.0001)
+        assertEquals(539.0, plan.purchasePriceValue!!, 0.0001)
         assertTrue(plan.hasDiscount)
         assertFalse(plan.isFreePurchase)
     }
@@ -1445,7 +1445,7 @@ class ModelDecodingTest {
         )
         assertEquals("4.99", plan.discountedPrice)
         assertEquals("4.99", plan.purchasePrice)
-        assertEquals(4.99, plan.purchasePriceValue, 0.0001)
+        assertEquals(4.99, plan.purchasePriceValue!!, 0.0001)
         assertTrue(plan.hasDiscount)
     }
 
@@ -1480,7 +1480,7 @@ class ModelDecodingTest {
     fun `PackagePlan keeps an unparseable price but values it at zero`() {
         val plan = productionJson.decodeFromString<PackagePlan>(packagePlanJson(price = "\"N/A\""))
         assertEquals("N/A", plan.price)
-        assertEquals(0.0, plan.priceValue, 0.0)
+        assertEquals(0.0, plan.priceValue!!, 0.0)
     }
 
     @Test
@@ -1508,11 +1508,11 @@ class ModelDecodingTest {
             orderDetailJson(discountAmount = "\"360.00\"", finalPrice = "\"539.00\"", purchasePrice = "\"899.00\""),
         )
         assertEquals("360.00", detail.discountAmount)
-        assertEquals(360.0, detail.discountAmountValue, 0.0001)
+        assertEquals(360.0, detail.discountAmountValue!!, 0.0001)
         assertEquals("539.00", detail.finalPrice)
-        assertEquals(539.0, detail.finalPriceValue, 0.0001)
+        assertEquals(539.0, detail.finalPriceValue!!, 0.0001)
         assertEquals("899.00", detail.price)
-        assertEquals(899.0, detail.priceValue, 0.0001)
+        assertEquals(899.0, detail.priceValue!!, 0.0001)
     }
 
     @Test
@@ -1521,18 +1521,19 @@ class ModelDecodingTest {
             orderDetailJson(discountAmount = "0.0", finalPrice = "9.99", purchasePrice = "3249"),
         )
         assertEquals("0.0", detail.discountAmount)
-        assertEquals(0.0, detail.discountAmountValue, 0.0)
+        assertEquals(0.0, detail.discountAmountValue!!, 0.0)
         assertEquals("9.99", detail.finalPrice)
-        assertEquals(9.99, detail.finalPriceValue, 0.0001)
+        assertEquals(9.99, detail.finalPriceValue!!, 0.0001)
         assertEquals("3249", detail.price)
-        assertEquals(3249.0, detail.priceValue, 0.0001)
+        assertEquals(3249.0, detail.priceValue!!, 0.0001)
     }
 
     @Test
-    fun `OrderDetail still fails as a whole when a money field is null`() {
-        assertThrows(SerializationException::class.java) {
-            productionJson.decodeFromString<OrderDetail>(orderDetailJson(finalPrice = "null"))
-        }
+    fun `OrderDetail decodes a null money field as null`() {
+        val detail = productionJson.decodeFromString<OrderDetail>(orderDetailJson(finalPrice = "null"))
+        assertNull(detail.finalPrice)
+        assertNull(detail.finalPriceValue)
+        assertEquals("9.99", detail.price)
     }
 
     // MARK: - Lenient string serializer

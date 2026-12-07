@@ -22,7 +22,7 @@ data class PackageDetail(
     @SerialName("date_created_utc")
     val dateCreatedUTC: String? = null,
     @SerialName("date_created_epoch")
-    val dateCreatedEpoch: Long,
+    val dateCreatedEpoch: Long? = null,
     @SerialName("package_country_name")
     val packageCountryName: String = "",
     @SerialName("voice_usage_remaining_seconds")

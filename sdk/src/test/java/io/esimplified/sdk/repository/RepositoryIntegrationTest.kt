@@ -614,11 +614,11 @@ class RepositoryIntegrationTest {
         val response = VouchersRepositoryImpl(apiService).previewGiftCard("1234567890123456")
         assertTrue(response.isSuccess)
         val plan = response.getOrNull()!!.giftCardPackage
-        assertEquals(990268, plan.packageTypeId)
-        assertEquals("Australia 3 GB 10 Days", plan.name)
-        assertEquals("AU", plan.country)
-        assertEquals("3 GB", plan.data)
-        assertEquals(10, plan.validityDays)
+        assertEquals(990268, plan?.packageTypeId)
+        assertEquals("Australia 3 GB 10 Days", plan?.name)
+        assertEquals("AU", plan?.country)
+        assertEquals("3 GB", plan?.data)
+        assertEquals(10, plan?.validityDays)
 
         val recorded = mockWebServer.takeRequest()
         assertEquals("POST", recorded.method)

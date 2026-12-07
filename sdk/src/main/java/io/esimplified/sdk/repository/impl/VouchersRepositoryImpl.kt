@@ -37,7 +37,7 @@ internal class VouchersRepositoryImpl(
         return try {
             SdkLog.d("Previewing a gift card")
             val response = apiService.previewGiftCard(GiftCardPreviewRequest(pin = pin))
-            SdkLog.d("Gift card preview returned package ${response.giftCardPackage.packageTypeId}")
+            SdkLog.d("Gift card preview returned package ${response.giftCardPackage?.packageTypeId}")
             Result.success(response)
         } catch (cancellation: CancellationException) {
             throw cancellation

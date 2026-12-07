@@ -8,9 +8,9 @@ data class PackagePlan(
     @SerialName("name") val name: String = "",
     @SerialName("price")
     @Serializable(with = LenientStringSerializer::class)
-    val price: String,
+    val price: String? = null,
     @SerialName("converted_price") val convertedPrice: Double? = null,
-    @SerialName("data_GB") val data: Double,
+    @SerialName("data_GB") val data: Double? = null,
     @SerialName("country")
     @Serializable(with = TolerantCountrySerializer::class)
     val country: Country = Country(),
@@ -20,7 +20,7 @@ data class PackagePlan(
     @SerialName("plan_type") val planType: String = "",
     @SerialName("kyc_display") val kycDisplay: String = "",
     @SerialName("package_slug") val packageSlug: String = "",
-    @SerialName("validity_days") val validityDays: Long,
+    @SerialName("validity_days") val validityDays: Long? = null,
     @SerialName("package_type_id") val packageTypeId: Long,
     @SerialName("best_connectivity") val bestConnectivity: String = "",
     @SerialName("activation_policy") val activationPolicy: String = "",
@@ -39,20 +39,20 @@ data class PackagePlan(
     @SerialName("discount_percentage") val discountPercentage: String? = null,
     @SerialName("promo_code") val promoCode: CheckoutCouponResponse? = null
 ) {
-    val isUnlimited: Boolean = data in listOf(-1.0, -1)
+    val isUnlimited: Boolean = data == UNLIMITED_GIGABYTES
 
     // region Money
-    val priceValue: Double
-        get() = price.toDoubleOrNull() ?: 0.0
+    val priceValue: Double?
+        get() = price?.let { it.toDoubleOrNull() ?: 0.0 }
 
     val discountedPriceValue: Double?
         get() = discountedPrice?.toDoubleOrNull()
 
-    val purchasePrice: String
+    val purchasePrice: String?
         get() = discountedPrice ?: price
 
-    val purchasePriceValue: Double
-        get() = purchasePrice.toDoubleOrNull() ?: 0.0
+    val purchasePriceValue: Double?
+        get() = purchasePrice?.let { it.toDoubleOrNull() ?: 0.0 }
 
     val isFreePurchase: Boolean
         get() = purchasePriceValue == 0.0

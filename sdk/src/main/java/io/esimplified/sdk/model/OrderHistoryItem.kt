@@ -8,7 +8,7 @@ data class OrderHistoryItem(
     @SerialName("esim")
     val esim: EsimInfo = EsimInfo(),
     @SerialName("order_number")
-    val orderNumber: Int,
+    val orderNumber: Int? = null,
     @SerialName("order_uuid")
     val orderUUID: String = "",
     @SerialName("order_type")
@@ -16,23 +16,23 @@ data class OrderHistoryItem(
     @SerialName("package_id")
     val packageId: String = "",
     @SerialName("final_price")
-    val finalPrice: String,
+    val finalPrice: String? = null,
     @SerialName("package_name")
     val packageName: String = "",
     @SerialName("purchase_date")
     val purchaseDate: String = "",
     @SerialName("purchase_price")
-    val purchasePrice: String,
+    val purchasePrice: String? = null,
     @SerialName("discount_code")
     val discountCode: String = "",
     @SerialName("discount_amount")
-    val discountAmount: String,
+    val discountAmount: String? = null,
     @SerialName("purchase_currency")
     val purchaseCurrency: String = "",
     @SerialName("purchase_currency_obj")
     val purchaseCurrencyObject: CurrencyObject = CurrencyObject(),
     @SerialName("package_type_id")
-    val packageTypeId: Int,
+    val packageTypeId: Int? = null,
     @SerialName("payment_status")
     val paymentStatus: String = "",
     @SerialName("payment_method")
