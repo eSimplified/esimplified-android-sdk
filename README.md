@@ -1168,7 +1168,7 @@ A response model used to fail to decode as a whole when one required value was m
 
 Three values stay required, because the object cannot be used without its own identifier: `Customer.id`, `PackagePlan.packageTypeId` and `OrderInfo.orderUuid`.
 
-Computed values follow their inputs. `PackagePlan.isFreePurchase` is `false` when there is no purchase price, meaning neither `discountedPrice` nor `price` arrived. `isUnlimited` is `false` when `data` is missing. A price that is present but not a number still has the value `0.0`, as before.
+Computed values follow their inputs. `PackagePlan.isFreePurchase` is `false` when there is no purchase price, meaning neither `discountedPrice` nor `price` arrived. `isUnlimited` is `false` when `data` is missing. For text that is present but not a number, `priceValue`, `purchasePriceValue`, `finalPriceValue` and `discountAmountValue` still return `0.0` and `discountedPriceValue` still returns `null`, as before.
 
 An order with missing values now reaches you where the read used to fail. `getOrderDetails` returns it, and `OrderSettlement.Failed.order` carries it where it used to be `null`.
 
