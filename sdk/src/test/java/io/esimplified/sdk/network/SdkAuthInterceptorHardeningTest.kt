@@ -298,7 +298,12 @@ class SdkAuthInterceptorHardeningTest {
         }
     }
 
-    private fun clientWith(refresher: TokenRefresher?, hookTimeout: Duration = 30.seconds): OkHttpClient {
+    @Test
+    fun `the hook gets as long as a normal request`() {
+        assertEquals(60.seconds, SdkAuthInterceptor.HOOK_TIMEOUT)
+    }
+
+    private fun clientWith(refresher: TokenRefresher?, hookTimeout: Duration = SdkAuthInterceptor.HOOK_TIMEOUT): OkHttpClient {
         val config = SdkConfig.forTesting(baseUrl = mockWebServer.url("/").toString().trimEnd('/'))
         return OkHttpClient.Builder()
             .addInterceptor(SdkAuthInterceptor(sessionManager, config, refresher, hookTimeout))

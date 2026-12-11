@@ -344,10 +344,10 @@ internal class SdkAuthInterceptor(
         return ApiErrorMessage.code(body) != null
     }
 
-    private companion object {
+    internal companion object {
         val AUTH_REJECTING_CODES = setOf(400, 401, 403)
         const val PEEK_BODY_LIMIT = 64L * 1024L
-        val HOOK_TIMEOUT: Duration = 30.seconds
+        val HOOK_TIMEOUT: Duration = 60.seconds
         const val EARLY_RENEWAL_SECONDS = 300L
         const val EARLY_RENEWAL_LIFETIME_DIVISOR = 5L
         const val MAX_LIFETIME_SECONDS = 10L * 365L * 24L * 60L * 60L
