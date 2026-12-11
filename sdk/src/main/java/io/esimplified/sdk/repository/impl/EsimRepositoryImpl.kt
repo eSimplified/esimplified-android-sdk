@@ -151,10 +151,6 @@ internal class EsimRepositoryImpl(
                 statusCode = response.code(),
             )
         }
-        val message = ApiErrorMessage.parseOrNull(ApiErrorMessage.body(response.body()))
-        if (message != UPDATE_SUCCEEDED_MESSAGE) {
-            throw apiRejection(message, UPDATE_FAILED_MESSAGE)
-        }
     }
     // endregion
 
@@ -216,7 +212,5 @@ internal class EsimRepositoryImpl(
         const val UNSET_SHOW_LEGACY = "unset"
         const val LIST_ORDER_BY = "-assigned_date"
         const val LIST_LIMIT = 1000
-        const val UPDATE_SUCCEEDED_MESSAGE = "eSIM updated successfully"
-        const val UPDATE_FAILED_MESSAGE = "The update did not succeed"
     }
 }

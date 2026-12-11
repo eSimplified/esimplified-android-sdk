@@ -1,5 +1,6 @@
 package io.esimplified.sdk.repository
 
+import io.esimplified.sdk.network.SdkError
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.network.SdkCache
@@ -419,23 +420,33 @@ class EsimRepositoryImplTest {
     }
 
     @Test
-    fun `a 200 whose message is not the success message throws that message`() = runTest {
+    fun `a success message in another language is a success`() = runTest {
         mockWebServer.enqueue(
-            MockResponse().setResponseCode(200).setBody("""{"message":"eSIM was not updated"}""")
+            MockResponse().setResponseCode(200).setBody("""{"message":"eSIM wurde erfolgreich aktualisiert"}""")
         )
 
         val error = runCatching { repo().updateEsim(iccid = "8931", name = "Trip") }.exceptionOrNull()
 
-        assertEquals("eSIM was not updated", error?.message)
+        assertNull(error)
     }
 
     @Test
-    fun `a 200 with no body throws because the update was not confirmed`() = runTest {
+    fun `a 200 with no body is a success`() = runTest {
         mockWebServer.enqueue(MockResponse().setResponseCode(200))
 
         val error = runCatching { repo().updateEsim(iccid = "8931", name = "Trip") }.exceptionOrNull()
 
-        assertEquals("The update did not succeed", error?.message)
+        assertNull(error)
+    }
+
+    @Test
+    fun `a refusal with a 400 and a detail throws that detail`() = runTest {
+        enqueueUpdateFailure(400, """{"detail":"No payment method found for Auto Top Up. Please Top Up the eSIM and enable Auto Top Up"}""")
+
+        val error = runCatching { repo().updateEsim(iccid = "8931", isAutoTopUp = true) }.exceptionOrNull()
+
+        assertEquals(400, (error as? SdkError.ApiError)?.statusCode)
+        assertEquals("No payment method found for Auto Top Up. Please Top Up the eSIM and enable Auto Top Up", error?.message)
     }
 
     @Test
