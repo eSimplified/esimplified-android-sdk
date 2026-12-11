@@ -2,7 +2,6 @@ package io.esimplified.sdk.repository
 
 import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.network.cacheKeyFamily
-import io.esimplified.sdk.network.SdkError
 import kotlinx.coroutines.CancellationException
 import io.esimplified.sdk.SdkLog
 import kotlin.time.Duration
@@ -52,13 +51,13 @@ internal suspend inline fun <reified T : Any> SdkCache.cachedListResult(
 internal fun <T : Any> RepositoryResult<T?>.valueOrThrow(): T {
     val cached = value
     if (cached != null) return cached
-    throw failure.originalOrSelf()
+    throw failure.orUnknown()
 }
 
 internal fun <T> RepositoryResult<List<T>>.listOrThrow(): List<T> {
     val failed = failure
     if (value.isNotEmpty() || failed == null) return value
-    throw failed.originalOrSelf()
+    throw failed.orUnknown()
 }
 
 // endregion

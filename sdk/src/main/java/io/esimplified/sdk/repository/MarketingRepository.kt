@@ -11,7 +11,7 @@ interface MarketingRepository {
         language: String,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = MARKETING_TTL,
-    ): List<Promo> = fetchPromosResult(language, forceRefresh, cacheTTL).value
+    ): List<Promo>
     // endregion
 
     // region Result reads

@@ -3,6 +3,9 @@ package io.esimplified.sdk.network
 import io.esimplified.sdk.SdkConfig
 import io.esimplified.sdk.auth.Auth
 import io.esimplified.sdk.auth.SessionManager
+import io.esimplified.sdk.auth.TokenRefresher
+import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.cancellation.CancellationException
 import io.esimplified.sdk.model.GetTokenResponse
 import kotlinx.serialization.json.Json
 import okhttp3.FormBody
@@ -17,6 +20,7 @@ import java.time.LocalDateTime
 internal class SdkAuthInterceptor(
     private val sessionManager: SessionManager,
     private val config: SdkConfig,
+    private val tokenRefresher: TokenRefresher? = null,
 ) : Interceptor {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -142,6 +146,7 @@ internal class SdkAuthInterceptor(
     }
 
     private fun attemptTokenRefresh(chain: Interceptor.Chain, authState: Auth.Authenticated): RefreshOutcome {
+        tokenRefresher?.let { return refreshWithHook(it, authState) }
         if (authState.refreshToken.isEmpty()) {
             SdkLog.e("No refresh token to refresh with — ending the session")
             return RefreshOutcome.AuthRejected
@@ -178,7 +183,7 @@ internal class SdkAuthInterceptor(
                     ?: refreshResponse.message.ifEmpty { ApiErrorMessage.FALLBACK }
                 SdkLog.e("Refresh failed with ${refreshResponse.code} — keeping the session")
                 RefreshOutcome.Retryable(
-                    SdkError.NetworkError(refreshResponse.code, message, ApiErrorMessage.code(body))
+                    SdkError.ApiError(refreshResponse.code, message, ApiErrorMessage.code(body))
                 )
             }
         } catch (parseError: IOException) {
@@ -187,6 +192,30 @@ internal class SdkAuthInterceptor(
         } finally {
             refreshResponse.close()
         }
+    }
+
+    private fun refreshWithHook(refresher: TokenRefresher, authState: Auth.Authenticated): RefreshOutcome {
+        val tokens = try {
+            runBlocking { refresher.refreshTokens() }
+        } catch (cancelled: CancellationException) {
+            throw IOException("Token hook was cancelled", cancelled)
+        } catch (failure: Exception) {
+            SdkLog.e("Token hook failed — ending the session", failure)
+            return RefreshOutcome.AuthRejected
+        }
+        if (tokens.accessToken.isEmpty()) {
+            SdkLog.e("Token hook returned an empty access token — ending the session")
+            return RefreshOutcome.AuthRejected
+        }
+        val base = (sessionManager.getAuthState() as? Auth.Authenticated) ?: authState
+        sessionManager.save(
+            base.copy(
+                expires = LocalDateTime.now().plusSeconds(tokens.expiresInSeconds),
+                accessToken = tokens.accessToken,
+                refreshToken = tokens.refreshToken,
+            )
+        )
+        return RefreshOutcome.Success
     }
 
     private fun rebuildRequest(originalRequest: Request, authState: Auth.Authenticated): Request {

@@ -9,7 +9,7 @@ import io.esimplified.sdk.repository.RepositoryResult
 import io.esimplified.sdk.repository.ThemeRepository
 import io.esimplified.sdk.repository.apiRead
 import io.esimplified.sdk.repository.asSdkError
-import io.esimplified.sdk.repository.originalOrSelf
+import io.esimplified.sdk.repository.orUnknown
 import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 
@@ -96,7 +96,7 @@ internal class ThemeRepositoryImpl(
         val cached = value
         if (cached != null) return cached
         val failed = failure ?: return null
-        throw failed.originalOrSelf()
+        throw failed.orUnknown()
     }
 
     private companion object {

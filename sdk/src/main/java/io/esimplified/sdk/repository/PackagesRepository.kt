@@ -10,13 +10,6 @@ import kotlin.time.Duration.Companion.seconds
 interface PackagesRepository {
 
     // region Reads
-    suspend fun getPackages(
-        destination: Destination,
-        forceRefresh: Boolean = false,
-        cacheTTL: Duration = PACKAGES_TTL,
-        promoCode: String? = null,
-    ): List<PackagePlan>
-
     suspend fun getTopUpPackages(
         iccid: String,
         forceRefresh: Boolean = false,
@@ -39,14 +32,6 @@ interface PackagesRepository {
     // endregion
 
     // region Result reads
-    suspend fun getPackagesResult(
-        destination: Destination,
-        forceRefresh: Boolean = false,
-        cacheTTL: Duration = PACKAGES_TTL,
-        promoCode: String? = null,
-    ): RepositoryResult<List<PackagePlan>> =
-        RepositoryResult(getPackages(destination, forceRefresh, cacheTTL, promoCode))
-
     suspend fun getTopUpPackagesResult(
         iccid: String,
         forceRefresh: Boolean = false,

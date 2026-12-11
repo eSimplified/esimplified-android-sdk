@@ -15,3 +15,8 @@ CLAUDE.md
 .claude/
 docs/superpowers/
 INTERNAL.md
+
+consumer-check/.gradle/
+consumer-check/build/
+consumer-check/app/build/
+consumer-check/local.properties

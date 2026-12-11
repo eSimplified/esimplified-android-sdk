@@ -86,8 +86,8 @@ class SdkAuthInterceptorRefreshFailureTest {
 
         val thrown = execute()
 
-        assertTrue("Expected a NetworkError, got $thrown", thrown is SdkError.NetworkError)
-        assertEquals(503, (thrown as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $thrown", thrown is SdkError.ApiError)
+        assertEquals(503, (thrown as SdkError.ApiError).statusCode)
         assertTrue(thrown.message!!.contains("upstream down"))
     }
     // endregion

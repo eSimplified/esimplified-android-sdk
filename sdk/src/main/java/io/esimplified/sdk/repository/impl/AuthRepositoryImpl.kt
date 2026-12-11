@@ -1,11 +1,11 @@
 package io.esimplified.sdk.repository.impl
 
+import io.esimplified.sdk.network.SdkError
+
 import io.esimplified.sdk.repository.AuthRepository
-import io.esimplified.sdk.repository.InvalidRefreshTokenException
 import io.esimplified.sdk.repository.apiRead
 import io.esimplified.sdk.repository.apiRejection
-import io.esimplified.sdk.repository.asNetworkError
-import io.esimplified.sdk.repository.orNullIfBlank
+import io.esimplified.sdk.repository.asApiError
 
 import io.esimplified.sdk.model.ChangePasswordResponse
 import io.esimplified.sdk.model.CustomerChangePassword
@@ -13,7 +13,6 @@ import io.esimplified.sdk.model.CustomerDetails
 import io.esimplified.sdk.model.CustomerForgetPassword
 import io.esimplified.sdk.model.CustomerForgetPasswordResponse
 import io.esimplified.sdk.model.ProfileResponse
-import io.esimplified.sdk.model.UpdateCustomerPreferencesRequest
 import io.esimplified.sdk.model.VerifyEmailRequest
 import io.esimplified.sdk.model.VerifyEmailResponse
 import io.esimplified.sdk.model.GetTokenResponse
@@ -48,7 +47,7 @@ internal class AuthRepositoryImpl(
     }
 
     // region Authentication
-    override suspend fun login(email: String, password: String): Customer {
+    override suspend fun login(email: String, password: String): GetTokenResponse {
         SdkLog.d("Login attempt")
         val response = apiService.getAuthToken(
             grantType = "password",
@@ -89,7 +88,7 @@ internal class AuthRepositoryImpl(
         sessionManager.save(auth)
 
         SdkLog.d("Login successful")
-        return user
+        return body
     }
 
     override suspend fun loginWithRefreshToken(refreshToken: String): Customer {
@@ -105,26 +104,26 @@ internal class AuthRepositoryImpl(
             val errorBody = response.errorBody()?.string().orEmpty()
             SdkLog.e("Token refresh failed [${response.code()}]")
             sessionManager.onAuthenticationFailed()
-            throw InvalidRefreshTokenException()
+            throw SdkError.AuthenticationRequired()
         }
 
         val body = response.body() ?: run {
             sessionManager.onAuthenticationFailed()
-            throw InvalidRefreshTokenException()
+            throw SdkError.AuthenticationRequired()
         }
 
         if (!body.error.isNullOrEmpty() || !body.detail.isNullOrEmpty()) {
             sessionManager.onAuthenticationFailed()
-            throw InvalidRefreshTokenException()
+            throw SdkError.AuthenticationRequired()
         }
 
         val user = body.user ?: run {
             sessionManager.onAuthenticationFailed()
-            throw InvalidRefreshTokenException()
+            throw SdkError.AuthenticationRequired()
         }
         val accessToken = body.accessToken ?: run {
             sessionManager.onAuthenticationFailed()
-            throw InvalidRefreshTokenException()
+            throw SdkError.AuthenticationRequired()
         }
 
         val auth = Auth.Authenticated(
@@ -140,24 +139,6 @@ internal class AuthRepositoryImpl(
     }
 
     override suspend fun signInWithGoogle(
-        email: String,
-        firstName: String,
-        lastName: String,
-        fullName: String,
-        phoneNumber: String,
-        providerAccountId: String,
-        idToken: String
-    ): Customer = signInWithGoogleResponse(
-        email = email,
-        firstName = firstName,
-        lastName = lastName,
-        fullName = fullName,
-        phoneNumber = phoneNumber,
-        providerAccountId = providerAccountId,
-        idToken = idToken,
-    ).user ?: throw apiRejection(null, GOOGLE_SIGN_IN_FAILED_MESSAGE)
-
-    override suspend fun signInWithGoogleResponse(
         email: String,
         firstName: String,
         lastName: String,
@@ -197,7 +178,7 @@ internal class AuthRepositoryImpl(
 
             return response
         } catch (e: HttpException) {
-            throw e.asNetworkError(GOOGLE_SIGN_IN_FAILED_MESSAGE)
+            throw e.asApiError(GOOGLE_SIGN_IN_FAILED_MESSAGE)
         }
     }
     // endregion
@@ -234,7 +215,7 @@ internal class AuthRepositoryImpl(
 
             return response
         } catch (e: HttpException) {
-            throw e.asNetworkError()
+            throw e.asApiError()
         }
     }
     // endregion
@@ -244,7 +225,7 @@ internal class AuthRepositoryImpl(
         try {
             return apiService.forgetPassword(CustomerForgetPassword(email = email))
         } catch (e: HttpException) {
-            throw e.asNetworkError()
+            throw e.asApiError()
         }
     }
 
@@ -264,7 +245,7 @@ internal class AuthRepositoryImpl(
             }
             return response
         } catch (e: HttpException) {
-            throw e.asNetworkError()
+            throw e.asApiError()
         }
     }
 
@@ -282,7 +263,7 @@ internal class AuthRepositoryImpl(
             }
             return response
         } catch (e: HttpException) {
-            throw e.asNetworkError()
+            throw e.asApiError()
         }
     }
     // endregion
@@ -303,7 +284,7 @@ internal class AuthRepositoryImpl(
             }
             return response
         } catch (e: HttpException) {
-            throw e.asNetworkError(EMAIL_VERIFICATION_FAILED_MESSAGE)
+            throw e.asApiError(EMAIL_VERIFICATION_FAILED_MESSAGE)
         }
     }
     // endregion
@@ -313,209 +294,6 @@ internal class AuthRepositoryImpl(
         apiRead { apiService.deleteProfile() }
     // endregion
 
-    // region User & Preferences
-    override suspend fun getUser(): Customer? = fetchProfile()
-
-    override suspend fun fetchProfile(): Customer? {
-        if (sessionManager.getAuthState() !is Auth.Authenticated) {
-            return null
-        }
-        val user = mergedWithSessionUser(withLoyaltyProvider(apiService.getUser()))
-        saveUserOnCurrentSession(user)
-        return user
-    }
-
-    private fun mergedWithSessionUser(user: Customer): Customer {
-        val currentAuth = sessionManager.getAuthState()
-        if (currentAuth !is Auth.Authenticated) {
-            return user
-        }
-        return user.copy(
-            referralCode = user.referralCode ?: currentAuth.user.referralCode
-        )
-    }
-
-    private suspend fun refreshedProfileOrNull(): Customer? {
-        return try {
-            fetchProfile()
-        } catch (e: Exception) {
-            SdkLog.e("Failed to re-fetch the customer profile after a partial update", e)
-            null
-        }
-    }
-
-    private fun saveUserOnCurrentSession(user: Customer) {
-        val currentAuth = sessionManager.getAuthState()
-        if (currentAuth is Auth.Authenticated && currentAuth.user != user) {
-            sessionManager.save(currentAuth.copy(user = user))
-        }
-    }
-
-    private suspend fun withLoyaltyProvider(user: Customer): Customer {
-        return try {
-            val preferences = apiService.getCustomerPreferences()
-            user.copy(
-                loyaltyProvider = preferences.loyaltyProvider ?: user.loyaltyProvider,
-                mokafaaEnrollment = preferences.mokafaaEnrollment ?: user.mokafaaEnrollment,
-            )
-        } catch (e: Exception) {
-            SdkLog.e("Failed to fetch customer preferences for loyalty provider", e)
-            user
-        }
-    }
-
-    override suspend fun updatePreferences(
-        preferredLanguage: String?,
-        preferredCurrency: String?
-    ): Customer {
-        val response = apiService.updatePreferences(
-            UpdateCustomerPreferencesRequest(
-                preferredLanguage = preferredLanguage,
-                preferredCurrency = preferredCurrency
-            )
-        )
-
-        val refreshed = refreshedProfileOrNull()
-        if (refreshed != null) {
-            val reconciled = refreshed.copy(
-                preferredLanguage = preferredLanguage ?: refreshed.preferredLanguage,
-                preferredCurrency = preferredCurrency ?: refreshed.preferredCurrency
-            )
-            saveUserOnCurrentSession(reconciled)
-            return reconciled
-        }
-
-        val snapshot = sessionManager.getAuthState()
-        if (snapshot is Auth.Authenticated) {
-            sessionManager.save(
-                snapshot.copy(
-                    user = snapshot.user.copy(
-                        preferredLanguage = preferredLanguage,
-                        preferredCurrency = preferredCurrency
-                    )
-                )
-            )
-        }
-
-        return response
-    }
-
-    override suspend fun updateCustomerProfile(
-        firstName: String?,
-        lastName: String?,
-        phoneNumber: String?,
-        email: String?,
-        password: String?,
-    ): ProfileResponse {
-        try {
-            val userEmail = secureStorage.secureLoad(KEY_USER_EMAIL, "")
-            val fullName = listOfNotNull(firstName, lastName)
-                .joinToString(" ")
-                .takeIf { it.isNotEmpty() }
-
-            val response = apiService.update(
-                CustomerDetails(
-                    firstName = firstName,
-                    lastName = lastName,
-                    phoneNumber = phoneNumber.orNullIfBlank(),
-                    newEmail = email?.takeIf { it != userEmail },
-                    password = password.orNullIfBlank(),
-                )
-            )
-
-            if (response.detail != null) {
-                throw apiRejection(response.detail, UPDATE_FAILED_MESSAGE)
-            }
-
-            if (response.success == false || response.updated == false) {
-                throw apiRejection(response.detail ?: response.message, UPDATE_FAILED_MESSAGE)
-            }
-
-            val refreshed = refreshedProfileOrNull()
-            if (refreshed != null) {
-                saveUserOnCurrentSession(
-                    refreshed.copy(
-                        email = email ?: refreshed.email,
-                        firstName = firstName ?: refreshed.firstName,
-                        lastName = lastName ?: refreshed.lastName,
-                        fullName = fullName ?: refreshed.fullName,
-                        phoneNumber = phoneNumber ?: refreshed.phoneNumber,
-                    )
-                )
-                return response
-            }
-
-            val snapshot = sessionManager.getAuthState()
-            if (snapshot is Auth.Authenticated) {
-                sessionManager.save(
-                    snapshot.copy(
-                        user = snapshot.user.copy(
-                            email = email ?: snapshot.user.email,
-                            firstName = firstName ?: snapshot.user.firstName,
-                            lastName = lastName ?: snapshot.user.lastName,
-                            fullName = fullName ?: snapshot.user.fullName,
-                            phoneNumber = phoneNumber ?: snapshot.user.phoneNumber,
-                        )
-                    )
-                )
-            }
-
-            return response
-        } catch (e: HttpException) {
-            throw e.asNetworkError(UPDATE_FAILED_MESSAGE)
-        }
-    }
-
-    override suspend fun updateProfile(
-        email: String,
-        firstName: String?,
-        lastName: String?,
-        phoneNumber: String?,
-        password: String
-    ): ProfileResponse {
-        try {
-            val userEmail = secureStorage.secureLoad(KEY_USER_EMAIL, "")
-            val fullName = listOfNotNull(firstName, lastName).joinToString(" ")
-
-            val response = apiService.update(
-                CustomerDetails(
-                    firstName = firstName,
-                    lastName = lastName,
-                    phoneNumber = phoneNumber.orNullIfBlank(),
-                    newEmail = if (userEmail == email) null else email,
-                    password = password.orNullIfBlank(),
-                )
-            )
-
-            if (response.detail != null) {
-                throw apiRejection(response.detail, UPDATE_FAILED_MESSAGE)
-            }
-
-            if (response.success == false || response.updated == false) {
-                throw apiRejection(response.detail ?: response.message, UPDATE_FAILED_MESSAGE)
-            }
-
-            val snapshot = sessionManager.getAuthState()
-            if (snapshot is Auth.Authenticated) {
-                sessionManager.save(
-                    snapshot.copy(
-                        user = snapshot.user.copy(
-                            email = email,
-                            firstName = firstName,
-                            lastName = lastName,
-                            fullName = fullName,
-                            phoneNumber = phoneNumber.orNullIfBlank() ?: snapshot.user.phoneNumber,
-                        )
-                    )
-                )
-            }
-
-            return response
-        } catch (e: HttpException) {
-            throw e.asNetworkError(UPDATE_FAILED_MESSAGE)
-        }
-    }
-    // endregion
 
     // region Session
     override suspend fun logout() {

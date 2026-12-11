@@ -2,13 +2,15 @@
 
 For client teams integrating the SDK into an Android app. Covers installation, configuration, every repository method available to you, and the full shape of every model the API returns.
 
-Documents `io.github.esimplified:android-sdk:4.0.0`, the version on Maven Central.
+Documents `io.github.esimplified:android-sdk:5.0.0`, the version on Maven Central.
 
 For a shorter tour with worked examples, see [README.md](README.md). This document is the complete reference.
 
 For the same journey as slides, see the [Integration guide (PDF)](docs/eSimplified-Android-SDK-integration-guide.pdf).
 
-Upgrading from 1.x? Start with [Migrating from 1.x to 2.0](README.md#migrating-from-1x-to-20) in the README — money fields changed type, seven unused request types were removed (`EsimRequest`, `EsimPackageListRequest`, `OrderRequest`, `SearchBody`, `CustomerSignIn`, `AuthResponse`, `RewardActivationRequest`), and the compiler does not catch every call site.
+Upgrading from 4.x? Read [MIGRATION.md](MIGRATION.md). It lists every breaking change in 5.0.0 with a before and after.
+
+Upgrading from 1.x? Also read [Migrating from 1.x to 2.0](README.md#migrating-from-1x-to-20) in the README — money fields changed type, seven unused request types were removed (`EsimRequest`, `EsimPackageListRequest`, `OrderRequest`, `SearchBody`, `CustomerSignIn`, `AuthResponse`, `RewardActivationRequest`), and the compiler does not catch every call site.
 
 ---
 
@@ -17,26 +19,26 @@ Upgrading from 1.x? Start with [Migrating from 1.x to 2.0](README.md#migrating-f
 1. [Requirements](#1-requirements)
 2. [What you need from eSimplified](#2-what-you-need-from-esimplified)
 3. [Installing the SDK](#3-installing-the-sdk)
-3b. [Which versions you will receive](#3b-which-versions-you-will-receive)
+    - 3b. [Which versions you will receive](#3b-which-versions-you-will-receive)
 4. [Configuring and creating the SDK](#4-configuring-and-creating-the-sdk)
 5. [Keeping the customer signed in](#5-keeping-the-customer-signed-in)
 6. [Making your first call](#6-making-your-first-call)
-6b. [The full purchase journey](#6b-the-full-purchase-journey)
-6c. [Installing the eSIM](#6c-installing-the-esim)
-6d. [Signing out](#6d-signing-out)
+    - 6b. [The full purchase journey](#6b-the-full-purchase-journey)
+    - 6c. [Installing the eSIM](#6c-installing-the-esim)
+    - 6d. [Signing out](#6d-signing-out)
 7. [Error handling](#7-error-handling)
 8. [Caching](#8-caching)
 9. [Repository reference](#9-repository-reference)
-9b. [Supporting types](#9b-supporting-types)
+    - 9b. [Supporting types](#9b-supporting-types)
 10. [Model reference](#10-model-reference)
-&nbsp;&nbsp;&nbsp;&nbsp;10b. [Customer and profile](#10b-customer-and-profile-models)
-&nbsp;&nbsp;&nbsp;&nbsp;10c. [Tokens](#10c-token-models)
-&nbsp;&nbsp;&nbsp;&nbsp;10d. [Catalogue and eSIM](#10d-catalogue-and-esim-models)
-&nbsp;&nbsp;&nbsp;&nbsp;10e. [Orders and payments](#10e-order-and-payment-models)
-&nbsp;&nbsp;&nbsp;&nbsp;10f. [Loyalty and Kreds](#10f-loyalty-and-kreds-models)
-&nbsp;&nbsp;&nbsp;&nbsp;10g. [Mokafaa](#10g-mokafaa-models)
-&nbsp;&nbsp;&nbsp;&nbsp;10h. [Rewards, vouchers and content](#10h-rewards-voucher-and-content-models)
-&nbsp;&nbsp;&nbsp;&nbsp;10i. [Errors](#10i-error-models)
+    - 10b. [Customer and profile](#10b-customer-and-profile-models)
+    - 10c. [Tokens](#10c-token-models)
+    - 10d. [Catalogue and eSIM](#10d-catalogue-and-esim-models)
+    - 10e. [Orders and payments](#10e-order-and-payment-models)
+    - 10f. [Loyalty and Kreds](#10f-loyalty-and-kreds-models)
+    - 10g. [Mokafaa](#10g-mokafaa-models)
+    - 10h. [Rewards, vouchers and content](#10h-rewards-voucher-and-content-models)
+    - 10i. [Errors](#10i-error-models)
 
 [Support](#support)
 
@@ -46,14 +48,14 @@ Upgrading from 1.x? Start with [Migrating from 1.x to 2.0](README.md#migrating-f
 
 | | |
 |---|---|
-| Platform | Android 9 (API 28) or newer — the SDK sets `minSdk 28` |
-| `compileSdk` | Anything that supports `minSdk 28`. The AAR sets no floor of its own |
-| Kotlin | 2.x |
+| Platform | Android 8.0 (API 26) or newer — the SDK sets `minSdk 26` |
+| `compileSdk` | Anything that supports `minSdk 26`. The AAR sets no floor of its own |
+| Kotlin | 2.1 or newer. The SDK is compiled with Kotlin language and API version 2.1 and depends on `kotlin-stdlib` 2.1.21 |
 | Java | 17. The AAR ships class file version 61, so your module needs `compileOptions` and Kotlin `jvmTarget` at 17, built with JDK 17 or newer |
-| Dependency injection | **Koin is required in your app.** See [Installing the SDK](#3-installing-the-sdk) |
+| Dependency injection | None. Repositories are properties on `EsimplifiedSdk`. Koin users can add the optional [Koin add-on](#koin-add-on-optional) |
 | Permission | `android.permission.INTERNET`, declared by your app |
 
-The SDK brings Retrofit, OkHttp, kotlinx.serialization, kotlinx.coroutines, `koin-core` and AndroidX Security Crypto transitively at runtime. It declares them `implementation`, so none of them land on your compile classpath and none of them need declaring unless your own code uses them directly.
+The SDK brings Retrofit, OkHttp, kotlinx.serialization and kotlinx.coroutines transitively at runtime. It declares them `implementation`, so none of them land on your compile classpath and none of them need declaring unless your own code uses them directly. Token storage uses the Android Keystore, which is part of the platform.
 
 The SDK registers no components, needs no `Application` subclass of its own, and asks for no runtime permissions. Its manifest contributes one `<meta-data>` entry, `com.google.android.backup.api_key` with the value `unused`; if your app declares that key with a different value, resolve the merge with `tools:replace="android:value"` on your own entry.
 
@@ -77,8 +79,7 @@ The SDK is published to Maven Central, which every Gradle project already resolv
 ```kotlin
 // build.gradle.kts (app)
 dependencies {
-    implementation("io.github.esimplified:android-sdk:4.0.0")
-    implementation("io.insert-koin:koin-android:4.1.1")
+    implementation("io.github.esimplified:android-sdk:5.0.0")
 }
 
 android {
@@ -90,7 +91,17 @@ android {
 }
 ```
 
-**The Koin line is not optional.** `EsimplifiedSdk.koinModule()` returns an `org.koin.core.module.Module` and you call Koin's own `startKoin` with it, but the SDK ships `koin-core` at runtime scope only — so neither type is on your compile classpath until you declare Koin yourself. Without that line the integration does not compile. Use `io.insert-koin:koin-androidx-compose` instead if you inject into Compose, and keep Koin on the same 4.x version the SDK uses to avoid a duplicate-class conflict.
+That one line is all the SDK needs. It has no dependency injection framework of its own.
+
+If your app uses Koin and you want the repositories in its graph, add the optional add-on as well:
+
+```kotlin
+dependencies {
+    implementation("io.github.esimplified:android-sdk-koin:5.0.0")
+}
+```
+
+The add-on brings `koin-core` 4.0.4 as an `api` dependency, so `Module` and `startKoin` are on your compile classpath. Keep your own Koin artifacts on a compatible 4.x version. See [Koin add-on (optional)](#koin-add-on-optional).
 
 Then the permission, which must come from your app because the SDK's manifest declares none:
 
@@ -103,7 +114,7 @@ Without it Android refuses the socket and every call fails with a `SecurityExcep
 
 ## 3b. Which versions you will receive
 
-Gradle pins you to an exact version. `implementation("io.github.esimplified:android-sdk:4.0.0")` resolves to 4.0.0 and nothing else — there are no version ranges and no BOM in these instructions — so a new release never reaches your build until someone on your team edits that number. Nothing in this section can happen to you without that edit; it describes what you are choosing between when you make it.
+Gradle pins you to an exact version. `implementation("io.github.esimplified:android-sdk:5.0.0")` resolves to 5.0.0 and nothing else — there are no version ranges and no BOM in these instructions — so a new release never reaches your build until someone on your team edits that number. Nothing in this section can happen to you without that edit; it describes what you are choosing between when you make it.
 
 | What changed | Version goes | What you do |
 |---|---|---|
@@ -111,7 +122,7 @@ Gradle pins you to an exact version. `implementation("io.github.esimplified:andr
 | Something added | 2.1.0 → 2.2.0 | Nothing |
 | Something you call changed or went away | 2.1.0 → 3.0.0 | Update your code, then raise the version you depend on |
 
-Those numbers are illustrative. 4.0.0 is the version this document describes.
+Those numbers are illustrative. 5.0.0 is the version this document describes. If you use the Koin add-on, give it the same version as the core SDK.
 
 The convention follows our commit messages. A `fix:` commit is a patch, a `feat:` commit is a minor, and the major only moves for a change that breaks **callers** — a method you call renamed, removed, or given a new required parameter. Such commits carry a `!`, as in `refactor(orders)!:`.
 
@@ -131,7 +142,8 @@ EsimplifiedSdk.initialize(
     context: Context,
     config: SdkConfig,
     storageProvider: SecureStorageProvider? = null,
-    sessionManager: SessionManager? = null
+    sessionManager: SessionManager? = null,
+    tokenRefresher: TokenRefresher? = null,
 )
 ```
 
@@ -139,8 +151,52 @@ EsimplifiedSdk.initialize(
 |-----------|------|----------|-------------|
 | context | Context | Yes | Application context |
 | config | SdkConfig | Yes | SDK configuration |
-| storageProvider | SecureStorageProvider | No | Custom token storage (defaults to EncryptedSharedPreferences) |
+| storageProvider | SecureStorageProvider | No | Custom token storage. Omit it and the SDK uses its own Android Keystore storage. See [Keeping the customer signed in](#5-keeping-the-customer-signed-in) |
 | sessionManager | SessionManager | No | Custom session handler. Omit it and the SDK uses its own, backed by `storageProvider` |
+| tokenRefresher | TokenRefresher | No | Your own token renewal. Omit it and the SDK renews tokens with `POST auth/token/`. See [Renewing tokens through your own backend](#renewing-tokens-through-your-own-backend) |
+
+Call it once, in `Application.onCreate()`. With the default storage it throws `SecureStorageInitException` if the Keystore cannot be opened even after the SDK wipes its storage and retries once. Calling it again replaces the configuration and rebuilds the repositories.
+
+### Repositories
+
+Every repository is a property on `EsimplifiedSdk`. The SDK builds them the first time you read one after `initialize`, and returns the same instances after that. Reading one before `initialize` throws `IllegalStateException`.
+
+| Property | Type |
+|---|---|
+| `EsimplifiedSdk.authRepository` | `AuthRepository` |
+| `EsimplifiedSdk.userRepository` | `UserRepository` |
+| `EsimplifiedSdk.countryRepository` | `CountryRepository` |
+| `EsimplifiedSdk.packagesRepository` | `PackagesRepository` |
+| `EsimplifiedSdk.esimRepository` | `EsimRepository` |
+| `EsimplifiedSdk.ordersRepository` | `OrdersRepository` |
+| `EsimplifiedSdk.paymentsRepository` | `PaymentsRepository` |
+| `EsimplifiedSdk.promoCodeRepository` | `PromoCodeRepository` |
+| `EsimplifiedSdk.loyaltyRepository` | `LoyaltyRepository` |
+| `EsimplifiedSdk.notificationRepository` | `NotificationRepository` |
+| `EsimplifiedSdk.visaRewardsRepository` | `VisaRewardsRepository` |
+| `EsimplifiedSdk.phoneVerificationRepository` | `PhoneVerificationRepository` |
+| `EsimplifiedSdk.vouchersRepository` | `VouchersRepository` |
+| `EsimplifiedSdk.themeRepository` | `ThemeRepository` |
+| `EsimplifiedSdk.faqAndSupportRepository` | `FaqAndSupportRepository` |
+| `EsimplifiedSdk.marketingRepository` | `MarketingRepository` |
+| `EsimplifiedSdk.localizationRepository` | `LocalizationRepository` |
+| `EsimplifiedSdk.storeReviewRepository` | `StoreReviewRepository` |
+
+```kotlin
+val esims = EsimplifiedSdk.esimRepository.getActiveEsims()
+```
+
+Pass the interface into your own classes so tests can swap in a fake:
+
+```kotlin
+class StoreViewModel(
+    private val countries: CountryRepository = EsimplifiedSdk.countryRepository,
+) : ViewModel()
+```
+
+### EsimplifiedSdk.VERSION
+
+`const val VERSION: String`, the SDK version, `"5.0.0"` in this release. Useful in logs and bug reports.
 
 ### SdkConfig
 
@@ -155,7 +211,6 @@ SdkConfig(
     enableLogging: Boolean = false,
     customHeadersProvider: (() -> Map<String, String>)? = null,
     enableCaching: Boolean = true,
-    defaultCacheTtlSeconds: Long = 3600,
     logger: SdkLogger? = null
 )
 ```
@@ -171,7 +226,6 @@ SdkConfig(
 | `enableLogging` | `Boolean` | `false` | Turns on the SDK's own diagnostics and the OkHttp request/response logger. Debug builds only |
 | `customHeadersProvider` | `(() -> Map<String, String>)?` | `null` | Extra headers added to every request. This is where `accept-language` and `accept-currency` belong |
 | `enableCaching` | `Boolean` | `true` | Turns the in-memory response cache on or off |
-| `defaultCacheTtlSeconds` | `Long` | `3600` | Default cache lifetime in seconds |
 | `logger` | `SdkLogger?` | `null` | Receives the SDK's own log lines. See [`SdkLogger`](#sdklogger) |
 
 `SdkConfig`'s primary constructor is `internal`; the constructor above is the public one, and the one to use.
@@ -188,7 +242,7 @@ SdkConfig(
 
 The API localises and prices responses from request headers, not from a parameter.
 
-Once a customer is signed in the SDK sends `accept-language` and `accept-currency` for you, taken from `Customer.preferredLanguage` and `Customer.preferredCurrency`. Change them with `AuthRepository.updatePreferences(preferredLanguage, preferredCurrency)`.
+Once a customer is signed in the SDK sends `accept-language` and `accept-currency` for you, taken from `Customer.preferredLanguage` and `Customer.preferredCurrency`. Change them with `UserRepository.updatePreferences(preferredLanguage, preferredCurrency)`.
 
 Before sign-in, or to override the stored preference, supply them through `customHeadersProvider`: when your provider returns `accept-language` or `accept-currency`, the SDK does not add the stored preference for that header.
 
@@ -206,21 +260,26 @@ SdkConfig(
 
 The provider is called on every request, so it picks up the customer's current choice without re-initialising the SDK. `x-auth-validation` returned from it overrides `awsWafToken`; every other key is added as-is. An exception thrown inside the provider is swallowed and the request goes out without the custom headers.
 
-### EsimplifiedSdk.koinModule()
+### Koin add-on (optional)
 
-Returns a Koin `Module` containing all SDK dependencies. Add to your Koin setup:
+The artifact `io.github.esimplified:android-sdk-koin:5.0.0` adds one function:
 
 ```kotlin
+fun EsimplifiedSdk.koinModule(): org.koin.core.module.Module
+```
+
+It is an extension function in package `io.esimplified.sdk`, so a file outside that package needs `import io.esimplified.sdk.koinModule`. `EsimplifiedSdk.initialize` must run before Koin resolves a repository:
+
+```kotlin
+import io.esimplified.sdk.EsimplifiedSdk
+import io.esimplified.sdk.koinModule
+
 startKoin {
     modules(EsimplifiedSdk.koinModule(), yourAppModule)
 }
 ```
 
-**Koin is required in your app.** This function returns an
-`org.koin.core.module.Module`, and `startKoin` is Koin's. The SDK publishes
-`koin-core` at runtime scope only, so neither type is on your compile
-classpath until you declare Koin yourself — see
-[Installing the SDK](#3-installing-the-sdk).
+The module holds the 18 repositories as `single` definitions, each one the same instance as the matching `EsimplifiedSdk.<name>Repository` property. It holds nothing else: no `OkHttpClient`, `Json` or `SessionManager`. Use `EsimplifiedSdk.sessionManager` for the session.
 
 Repositories are then injected the ordinary way:
 
@@ -279,7 +338,7 @@ The active `SessionManager`, for reading auth state outside a repository.
 
 The SDK persists the session for you. `EsimplifiedSdk.initialize` takes two optional collaborators, and supplying neither is a valid choice:
 
-- **`SecureStorageProvider`** — where tokens are written. Omit it and the SDK uses `EncryptedSharedPreferences` (AES-256-GCM values, AES-256-SIV keys). Supply your own only if you already own a secure store. It never falls back to plaintext: if `EncryptedSharedPreferences` cannot be initialised the default implementation throws `SecureStorageInitException`, and the right response is to sign the customer out and ask them to authenticate again.
+- **`SecureStorageProvider`** — where tokens are written. Omit it and the SDK uses its own storage backed by the Android Keystore: values are encrypted with AES-256-GCM and key names are hashed with HMAC-SHA256, both with keys held in the Keystore. Supply your own only if you already own a secure store. It never falls back to plaintext: if the Keystore cannot be opened, the SDK wipes its storage and tries once more, and if that also fails `initialize` throws `SecureStorageInitException`. The right response is to sign the customer out and ask them to authenticate again.
 - **`SessionManager`** — how auth state is decided and observed. Omit it and the SDK uses its own, which reads and writes through whichever `SecureStorageProvider` is in play. Supply your own when the session already lives in your app.
 
 ```kotlin
@@ -304,21 +363,64 @@ when (val state = EsimplifiedSdk.sessionManager.getAuthState()) {
 }
 ```
 
+### The default storage changed in 5.0.0
+
+Up to 4.x the default storage was AndroidX `EncryptedSharedPreferences`. 5.0.0 replaces it with the Keystore storage described above and deletes the old file when `initialize` runs. Nothing is carried over, so an app that relies on the default storage signs its customer out once after the update. Apps that pass their own `storageProvider` are not affected.
+
+### Renewing tokens through your own backend
+
+By default the SDK renews an access token itself with `POST auth/token/` and the stored refresh token. If your backend owns the token exchange, pass a `TokenRefresher` to `initialize` instead:
+
+```kotlin
+interface TokenRefresher {
+    suspend fun refreshTokens(): RefreshedTokens
+}
+
+data class RefreshedTokens(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresInSeconds: Long,
+)
+```
+
+```kotlin
+EsimplifiedSdk.initialize(
+    context = this,
+    config = config,
+    tokenRefresher = object : TokenRefresher {
+        override suspend fun refreshTokens(): RefreshedTokens {
+            val tokens = myBackend.renewEsimplifiedTokens()
+            return RefreshedTokens(tokens.access, tokens.refresh, tokens.expiresIn)
+        }
+    },
+)
+```
+
+When the hook is set:
+
+- Every renewal calls `refreshTokens()` instead of `POST auth/token/`: the one before a request when the token is within five minutes of expiry, and the one after a 401, or a 403 with no `code`.
+- The SDK saves the returned tokens through the `SessionManager`, with an expiry of now plus `expiresInSeconds`, and keeps the signed-in customer. It then sends the request with the new access token. A request that got a 401 or 403 is retried once.
+- If `refreshTokens()` throws, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` and the request fails with `SdkError.AuthenticationRequired`.
+- Requests that need a renewal at the same time share one `refreshTokens()` call.
+- The SDK calls the hook on the OkHttp thread that is sending the request and waits for it to return.
+
+The hook is only used while a customer is signed in. Without a hook, renewal works exactly as described above.
+
 ## 6. Making your first call
 
-Repositories are injected by Koin. Every read below works without a signed-in customer except the eSIM list.
+Repositories are properties on `EsimplifiedSdk`. Every read below works without a signed-in customer except the eSIM list.
 
 ```kotlin
 class StoreViewModel(
-    private val countryRepo: CountryRepository,
-    private val packagesRepo: PackagesRepository,
-    private val esimRepo: EsimRepository,
-    private val authRepo: AuthRepository,
+    private val countryRepo: CountryRepository = EsimplifiedSdk.countryRepository,
+    private val packagesRepo: PackagesRepository = EsimplifiedSdk.packagesRepository,
+    private val esimRepo: EsimRepository = EsimplifiedSdk.esimRepository,
+    private val authRepo: AuthRepository = EsimplifiedSdk.authRepository,
 ) : ViewModel() {
 
     fun load(email: String, password: String) = viewModelScope.launch {
         val countries = countryRepo.getCountries()
-        val packages = packagesRepo.getPackages(Destination(code = "ZA", slug = "south-africa"))
+        val packages = packagesRepo.getPackagesPage(Destination(code = "ZA", slug = "south-africa")).packages
 
         authRepo.login(email = email, password = password)
         val esims = esimRepo.getActiveEsims()
@@ -342,11 +444,11 @@ suspend fun buy(
 ) {
     // 1. Browse, no sign-in needed
     val countries = countryRepo.getCountries()
-    val packages = packagesRepo.getPackages(Destination(code = "ZA", slug = "south-africa"))
+    val packages = packagesRepo.getPackagesPage(Destination(code = "ZA", slug = "south-africa")).packages
     val plan = packages.first()
 
     // 2. The customer must be signed in to buy
-    val customer = authRepo.login(email = email, password = password)
+    val customer = authRepo.login(email = email, password = password).user ?: return
 
     // 3. Ask the API to create a payment
     val payment = paymentsRepo.getPaymentIntent(
@@ -387,6 +489,10 @@ import io.esimplified.sdk.model.Customer.Companion.details
 ```
 
 Build a `CustomerDetails` by hand instead if you are buying for a customer you did not just fetch.
+
+`login` returns the whole `GetTokenResponse`. Its `user` is always set when `login` returns; the type is nullable only because the same model describes a failed exchange.
+
+`trackOrder` throws an `SdkError` when the call fails. The order is already paid by then, so log the failure rather than showing the customer an error.
 
 ### An order is not ready the instant it is paid
 
@@ -465,12 +571,20 @@ authRepo.logout()
 
 ## 7. Error handling
 
-Every cached read comes in two forms, and the choice is about how loudly a failure should land:
+### Plain reads and `…Result` reads
+
+Every cached read comes in two forms. Both make the same request and share the same cache. They differ only in how a failure reaches you.
 
 | Variant | Behaviour |
 |---|---|
-| `getX(...)` | Returns the value. A cache miss plus a failed refresh **throws**; a stale cache entry is returned rather than thrown |
-| `getXResult(...)` | Returns `RepositoryResult<T>` — the value, whether it came from a stale cache, and the `SdkError` that caused that. Never throws for a network failure. Lets you show data and an error together |
+| `getX(...)`, the plain read | Returns the newest data. If the refresh fails and a cached copy exists, returns the cached copy. Throws an `SdkError` only when there is no data at all |
+| `getXResult(...)` | Never throws for a failed request. Returns `RepositoryResult<T>`: the `value`, `isStale` when the value came from an expired cache entry, and the `failure` that caused it |
+
+A plain read only ever throws an `SdkError`. A failure that is not already one is wrapped in `SdkError.Unknown`. A plain list read with no cached copy throws when the refresh fails; an empty list the server actually returned is returned as it is.
+
+These plain reads return `null` or an empty value in 4.x and throw in 5.0.0 when there is no data: `fetchTerms`, `fetchPrivacy`, `fetchFaqs` (all three now return a non-null `ContentDocument`), `fetchLocalization`, `fetchPromos`, `fetchDestinationFaqs` and `getPackagesPage`. Their `…Result` twins still never throw.
+
+Use the `…Result` form when a screen should show what it has together with an error:
 
 ```kotlin
 val result = esimRepo.getEsimsResult()
@@ -478,12 +592,14 @@ render(result.value)
 if (result.isStale && result.isOffline) showOfflineBanner()
 ```
 
+### SdkError
+
 `SdkError`, in `io.esimplified.sdk.network`, is a sealed subclass of `IOException`. These six cases are the whole hierarchy:
 
 | Case | Constructor | Meaning |
 |---|---|---|
-| `NetworkError` | `NetworkError(statusCode: Int, message: String, apiCode: String? = null)` | Server rejected the request. `message` is the backend's own text verbatim, safe to show a customer. `apiCode` is the body's machine-readable `code`, when the API sent one |
-| `AuthenticationRequired` | `AuthenticationRequired()` | No valid session |
+| `ApiError` | `ApiError(statusCode: Int, message: String, apiCode: String? = null)` | Server rejected the request. `message` is the backend's own text verbatim, safe to show a customer. `apiCode` is the body's machine-readable `code`, when the API sent one |
+| `AuthenticationRequired` | `AuthenticationRequired()` | No valid session. The SDK has already cleared it |
 | `NoInternetConnection` | `NoInternetConnection()` | Host unreachable or connection refused |
 | `DecodingError` | `DecodingError(cause: Throwable)` | Response did not match the model. `message` is always the generic `SdkError.GENERIC_FAILURE_MESSAGE`; `cause` names the field that broke |
 | `InvalidURL` | `InvalidURL(url: String)` | Malformed URL |
@@ -491,7 +607,7 @@ if (result.isStale && result.isOffline) showOfflineBanner()
 
 `SdkError.isOffline` is shorthand for `this is NoInternetConnection`.
 
-`SdkError.apiCode` is the `code` field of the error body (`{"code": "invalid_code", "detail": "…"}`), `null` on every case but `NetworkError` and whenever the API did not send one. `hasApiCode(ApiErrorCode)` compares it against the known codes:
+`SdkError.apiCode` is the `code` field of the error body (`{"code": "invalid_code", "detail": "…"}`), `null` on every case but `ApiError` and whenever the API did not send one. `hasApiCode(ApiErrorCode)` compares it against the known codes:
 
 | `ApiErrorCode` | Wire value | Sent by |
 |---|---|---|
@@ -517,25 +633,29 @@ On a rejected login the token endpoint's OAuth `error` (`invalid_grant`, `email_
 
 A `403` whose body carries a `code` (for example `phone_verification_required` or `redemption_blocked`) is a business rule, not a session problem: the interceptor hands it straight to the caller after one request, with no token refresh and no retry, because the server may count a replay against the customer. A `401`, or a `403` with no `code`, keeps the refresh-and-retry behaviour described in [section 5](#5-keeping-the-customer-signed-in).
 
-The SDK's other public exception types, all thrown rather than returned:
+### Where each failure comes from
 
-| Exception | Package | Thrown by | Meaning |
-|---|---|---|---|
-| `InvalidRefreshTokenException()` | `io.esimplified.sdk.repository` | `AuthRepository.loginWithRefreshToken` | The stored refresh token was rejected. The session has already been cleared — send the customer to sign-in. Its message is `"Session expired. Please sign in again."` |
-| `LoyaltyApiException(httpCode: Int, message: String?)` | `io.esimplified.sdk.network` | `LoyaltyRepository`'s Mokafaa methods | Backend error, `message` verbatim. Branch on `httpCode` (400 / 401 / 503) |
-| `PaymentApiException(httpCode: Int, type: String?, message: String?)` | `io.esimplified.sdk.network` | `PaymentsRepository.getPaymentIntent` | Payment rejected. `type` is `PaymentApiException.TYPE_VALIDATION_ERROR` for a bad request |
-| `SecureStorageInitException(cause: Throwable)` | `io.esimplified.sdk.auth` | `EsimplifiedSdk.initialize()`, via the default storage provider | `EncryptedSharedPreferences` could not be initialised. The SDK refuses to fall back to plaintext — sign the customer out and re-prompt |
+| Failure | Raised by | Meaning |
+|---|---|---|
+| `SdkError.ApiError` | Any repository call the server rejects | `statusCode` is the HTTP status. `message` is the backend's text. `apiCode` is the body's `code`, when it has one |
+| `SdkError.ApiError` with the payment `type` as `apiCode` | `PaymentsRepository.getPaymentIntent`, and so `payWithStoredPaymentMethod` and `startSmartPayPayment` | Payment rejected. When the error body carries a `type`, `apiCode` is that `type` (for example `"VALIDATION_ERROR"` for a bad request) and `message` is the body's `message`, else its `detail` |
+| `SdkError.ApiError` | `LoyaltyRepository`'s Mokafaa methods | Backend error, `message` verbatim. Branch on `statusCode` (400 / 401 / 503) |
+| `SdkError.AuthenticationRequired` | `AuthRepository.loginWithRefreshToken`, when the token is rejected | The session has been cleared. Send the customer to sign-in |
+| `SdkError.AuthenticationRequired` | Any authenticated call whose token renewal is rejected, or whose [`TokenRefresher`](#renewing-tokens-through-your-own-backend) throws or returns an empty access token | `SessionManager.onAuthenticationFailed()` has run. Send the customer to sign-in |
+| `SecureStorageInitException(cause: Throwable)`, in `io.esimplified.sdk.auth` | `EsimplifiedSdk.initialize()`, with the default storage | The Android Keystore could not be opened, even after a wipe and one retry. The SDK refuses to fall back to plaintext — sign the customer out and re-prompt |
 
-`VouchersRepository`'s methods (`redeemVoucher`, `previewGiftCard`, `redeemGiftCard`) return Kotlin's own `Result<T>` instead; a failure is an `SdkError` like any other.
+`VouchersRepository`'s methods (`redeemVoucher`, `previewGiftCard`, `redeemGiftCard`) return their response directly and throw an `SdkError` on failure, like every other repository call.
 
-Every API rejection a repository raises is an `SdkError.NetworkError` whose `message` is the backend's error text, parsed out of the response body and carried verbatim. Every other `SdkError` means the SDK itself failed and its message belongs in your logs, not on screen. Branch on the type rather than on the message:
+Every API rejection a repository raises is an `SdkError.ApiError` whose `message` is the backend's error text, parsed out of the response body and carried verbatim. Every other `SdkError` means the SDK itself failed and its message belongs in your logs, not on screen. Branch on the type rather than on the message:
 
 ```kotlin
 val text = when (error) {
-    is SdkError.NetworkError -> error.message
+    is SdkError.ApiError -> error.message
     else -> getString(R.string.generic_error)
 }
 ```
+
+The 4.x names of these errors, and what replaced each one, are listed in [MIGRATION.md](MIGRATION.md).
 
 ---
 
@@ -553,18 +673,18 @@ Cache control:
 - `EsimplifiedSdk.clearAllCaches()` — drop everything. `AuthRepository.logout()` already does this for you.
 - `repository.invalidateCache()` — `suspend`, on every cached repository; drops just that repository's entries.
 - `SdkConfig(enableCaching = false)` — gives every entry a zero TTL, so every read goes to the network. Per-call `cacheTTL` arguments still apply when caching is on.
-- `SdkConfig(defaultCacheTtlSeconds = …)` — the fallback lifetime, 3600 seconds by default, used where a call passes no TTL of its own.
 
 The cache lives in memory for the life of the process. Nothing is written to disk, so a cold start always goes to the network.
 
+How a failure reaches you is the same for every cached read. The plain read gives you the newest data, or the cached copy if the refresh fails, and throws an `SdkError` only when there is no data. The `…Result` twin never throws: it gives you `value`, `isStale` and `failure`. See [Error handling](#7-error-handling).
+
 ### Every `…Result` twin
 
-One row per `…Result` method in the SDK. They take the same arguments as the method they wrap. Five of them return a **nullable** inner type where the plain method returns non-null — that is the case where nothing was ever cached and the refresh failed, so read those rows carefully.
+One row per `…Result` method in the SDK. They take the same arguments as the method they wrap. Eight of them return a **nullable** inner type where the plain method returns non-null — that is the case where nothing was ever cached and the refresh failed, so read those rows carefully.
 
 | Repository | Result method | Plain method | Returns |
 |---|---|---|---|
 | `CountryRepository` | `getCountriesResult` | `getCountries` | `RepositoryResult<List<Country>>` |
-| `CountryRepository` | `getCountriesByResult` | `getCountriesBy` | `RepositoryResult<List<Country>>` |
 | `CountryRepository` | `getPopularCountriesResult` | `getPopularCountries` | `RepositoryResult<List<Country>>` |
 | `EsimRepository` | `getEsimsResult` | `getEsims` | `RepositoryResult<List<AssignedEsim>>` |
 | `EsimRepository` | `getActiveEsimsResult` | `getActiveEsims` | `RepositoryResult<List<AssignedEsim>>` |
@@ -579,14 +699,15 @@ One row per `…Result` method in the SDK. They take the same arguments as the m
 | `MarketingRepository` | `fetchPromosResult` | `fetchPromos` | `RepositoryResult<List<Promo>>` |
 | `OrdersRepository` | `getOrderHistoryResult` | `getOrderHistory` | `RepositoryResult<List<OrderHistoryItem>>` |
 | `OrdersRepository` | `getOrderDetailsResult` | `getOrderDetails` | `RepositoryResult<OrderDetail?>` |
-| `OrdersRepository` | `getOrdersPageResult` | — none; this one is `Result`-only | `RepositoryResult<OrdersPage>` |
-| `PackagesRepository` | `getPackagesResult` | `getPackages` | `RepositoryResult<List<PackagePlan>>` |
+| `OrdersRepository` | `getOrdersPageResult` | `getOrdersPage` | `RepositoryResult<OrdersPage>` |
 | `PackagesRepository` | `getTopUpPackagesResult` | `getTopUpPackages` | `RepositoryResult<List<PackagePlan>>` |
 | `PackagesRepository` | `getPackagesPageResult` | `getPackagesPage` | `RepositoryResult<PackagesPage>` |
 | `PackagesRepository` | `checkStockResult` | `checkStock` | `RepositoryResult<CheckStockResponse?>` |
 | `StoreReviewRepository` | `fetchStoreReviewResult` | `fetchStoreReview` | `RepositoryResult<RatingApiResponse?>` |
 | `ThemeRepository` | `fetchPageThemeResult` | `fetchPageTheme` | `RepositoryResult<ThemePage?>` |
 | `ThemeRepository` | `fetchDestinationThemeResult` | `fetchDestinationTheme` | `RepositoryResult<ThemeDestination?>` |
+
+Where the inner type is not nullable, a failed read with nothing cached gives an empty value: an empty list, `Localization()`, `OrdersPage()` or `PackagesPage()`, with `failure` set.
 
 `RepositoryResult` itself is in [Supporting types](#repositoryresult).
 
@@ -612,20 +733,18 @@ until this table says so too.
 The `…Result` twins are not repeated here. Each takes the same arguments as the
 method it wraps and they are listed [there](#every-result-twin).
 
-All repository functions are `suspend` unless noted. Inject via Koin, which
-your app must declare as a dependency — see
-[`EsimplifiedSdk.koinModule()`](#esimplifiedsdkkoinmodule):
+All repository functions are `suspend` unless noted. Read each repository from
+its property on `EsimplifiedSdk` (see [Repositories](#repositories)):
 
 ```kotlin
-class AccountViewModel(
-    private val authRepo: AuthRepository,
-) : ViewModel()
+val authRepo: AuthRepository = EsimplifiedSdk.authRepository
 ```
 
-Outside a constructor, use Koin's own resolvers: `get<AuthRepository>()` inside a
-Koin component or module, `by inject<AuthRepository>()` in an `Activity` or
-`Fragment` that implements `KoinComponent`, or `koinInject<AuthRepository>()`
-inside a `@Composable` (that one needs `koin-androidx-compose`).
+With the [Koin add-on](#koin-add-on-optional), inject the interface instead:
+`get<AuthRepository>()` inside a Koin component or module,
+`by inject<AuthRepository>()` in an `Activity` or `Fragment` that implements
+`KoinComponent`, or `koinInject<AuthRepository>()` inside a `@Composable` (that
+one needs `koin-androidx-compose`).
 
 ---
 
@@ -635,10 +754,9 @@ inside a `@Composable` (that one needs `koin-androidx-compose`).
 
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
-| `login` | `email: String, password: String` | `Customer` | Email/password login |
-| `loginWithRefreshToken` | `refreshToken: String` | `Customer` | Login using stored refresh token |
-| `signInWithGoogle` | `email: String, firstName: String, lastName: String, fullName: String, phoneNumber: String, providerAccountId: String, idToken: String` | `Customer` | Google OAuth sign-in |
-| `signInWithGoogleResponse` | `email: String, firstName: String, lastName: String, fullName: String, phoneNumber: String, providerAccountId: String, idToken: String` | `GetTokenResponse` | The same sign-in, returning the whole response; `newUser` is `true` when it created the account |
+| `login` | `email: String, password: String` | `GetTokenResponse` | Email/password login. Saves the session. `user` is always set on the returned response |
+| `loginWithRefreshToken` | `refreshToken: String` | `Customer` | Login using a stored refresh token. A rejected token clears the session and throws `SdkError.AuthenticationRequired` |
+| `signInWithGoogle` | `email: String, firstName: String, lastName: String, fullName: String, phoneNumber: String, providerAccountId: String, idToken: String` | `GetTokenResponse` | Google OAuth sign-in. Saves the session. `user` is always set; `newUser` is `true` when this sign-in created the account |
 | `register` | `email: String, password: String, firstName: String, lastName: String, phoneNumber: String, marketingConsent: Boolean?, referredBy: String? = null, loyaltyElection: String? = null` | `ProfileResponse` | Create new account |
 
 #### Password Management
@@ -649,18 +767,15 @@ inside a `@Composable` (that one needs `koin-androidx-compose`).
 | `changePassword` | `currentPassword: String, newPassword: String` | `ChangePasswordResponse` | Change password (authenticated) |
 | `resetPassword` | `email: String, token: String, newPassword: String` | `ChangePasswordResponse` | Reset password with token |
 
-#### Profile & Session
+#### Email, Account & Session
 
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
-| `fetchProfile` | — | `Customer?` | `GET api/v2/customer/` — the customer of record. `null` when unauthenticated |
-| `getUser` | — | `Customer?` | Alias for `fetchProfile()` |
-| `updateProfile` | `email: String, firstName: String?, lastName: String?, phoneNumber: String?, password: String` | `ProfileResponse` | Update user profile, then re-fetch the customer. Sends only `first_name`, `last_name`, `new_email` (when changed), `phone_number` (when given) and `password` (when given), as iOS does |
-| `updateCustomerProfile` | `firstName: String? = null, lastName: String? = null, phoneNumber: String? = null, email: String? = null, password: String? = null` | `ProfileResponse` | Partial profile update sending only the given fields, then re-fetch the customer |
-| `updatePreferences` | `preferredLanguage: String?, preferredCurrency: String?` | `Customer` | Update language/currency prefs, then re-fetch the customer |
-| `verifyEmail` | `email: String, token: String? = null, orderUUID: String? = null, code: String? = null` | `VerifyEmailResponse` | Verify an email address with the link token or the emailed 6-digit `code`. Only the values you pass are sent |
+| `verifyEmail` | `email: String, token: String? = null, orderUUID: String? = null, code: String? = null` | `VerifyEmailResponse` | Verify an email address with the link token or the emailed 6-digit `code`. Only the values you pass are sent. `newlyVerified` carries the backend's `newly_verified` flag when it sends one |
 | `deleteProfile` | — | `DeleteProfileResponse` | Delete user account |
 | `logout` | — | `Unit` | End the session and drop every cached read, so the next customer on the device is not served the previous one's data |
+
+Reading and updating the customer's profile is on [UserRepository](#userrepository).
 
 ---
 
@@ -669,13 +784,13 @@ inside a `@Composable` (that one needs `koin-androidx-compose`).
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
 | `getCountries` | `forceRefresh: Boolean = false, cacheTTL: Duration = COUNTRIES_TTL` | `List<Country>` | Get all available countries |
-| `getCountriesBy` | `destination: Destination, forceRefresh: Boolean = false, cacheTTL: Duration = COUNTRIES_TTL` | `List<Country>` | Filter by code, name, slug, or region |
 | `getPopularCountries` | `forceRefresh: Boolean = false, cacheTTL: Duration = COUNTRIES_TTL` | `List<Country>` | The tenant's popular destinations (`region=Popular&limit=1000`), in the server's order |
-| `search` | `query: String` | `List<Country>` | Search countries by name/code |
-| `getUserLocation` | — | `UserLocationResponse` | Get user's location by IP (never cached) |
+| `search` | `query: String` | `List<Country>` | Search countries by name/code (never cached) |
 | `invalidateCache` | — | `Unit` | Drop this repository's cached entries |
 
-Cached: `getCountries`, `getCountriesBy`, `getPopularCountries` (`COUNTRIES_TTL` = 24 h). `…Result` twins: `getCountriesResult`, `getCountriesByResult`, `getPopularCountriesResult`.
+Cached: `getCountries`, `getPopularCountries` (`COUNTRIES_TTL` = 24 h). `…Result` twins: `getCountriesResult`, `getPopularCountriesResult`.
+
+The customer's location by IP is `UserRepository.getUserLocation()`.
 
 ---
 
@@ -683,13 +798,16 @@ Cached: `getCountries`, `getCountriesBy`, `getPopularCountries` (`COUNTRIES_TTL`
 
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
-| `getPackages` | `destination: Destination, forceRefresh: Boolean = false, cacheTTL: Duration = PACKAGES_TTL, promoCode: String? = null` | `List<PackagePlan>` | Get eSIM packages for a destination. `promoCode` sends `promo_code` so the API prices them under that code; blank counts as absent |
-| `getPackagesPage` | `destination: Destination, forceRefresh: Boolean = false, cacheTTL: Duration = PACKAGES_TTL, promoCode: String? = null` | `PackagesPage` | Same read plus total count and the page's promo code |
+| `getPackagesPage` | `destination: Destination, forceRefresh: Boolean = false, cacheTTL: Duration = PACKAGES_TTL, promoCode: String? = null` | `PackagesPage` | eSIM packages for a destination, with the total count and the page's promo code. Read `.packages` for the list. `promoCode` sends `promo_code` so the API prices them under that code; blank counts as absent |
 | `getTopUpPackages` | `iccid: String, forceRefresh: Boolean = false, cacheTTL: Duration = PACKAGES_TTL` | `List<PackagePlan>` | Get top-up packages for an existing eSIM |
 | `checkStock` | `packageTypeId: Int, forceRefresh: Boolean = false, cacheTTL: Duration = PACKAGES_TTL` | `CheckStockResponse` | Check package availability |
 | `invalidateCache` | — | `Unit` | Drop this repository's cached entries |
 
-All cached (`PACKAGES_TTL` = 1 h). `…Result` twins: `getPackagesResult`, `getPackagesPageResult`, `getTopUpPackagesResult`, `checkStockResult`. A read with a `promoCode` has its own cache entry, separate from the plain read for the same destination.
+All cached (`PACKAGES_TTL` = 1 h). `…Result` twins: `getPackagesPageResult`, `getTopUpPackagesResult`, `checkStockResult`. A read with a `promoCode` has its own cache entry, separate from the plain read for the same destination.
+
+```kotlin
+val plans = packagesRepo.getPackagesPage(Destination(code = "ZA")).packages
+```
 
 `getPackageRating()` moved to `StoreReviewRepository.fetchStoreReview()` in 2.0.
 
@@ -703,8 +821,7 @@ All cached (`PACKAGES_TTL` = 1 h). `…Result` twins: `getPackagesResult`, `getP
 | `getActiveEsims` | `showLegacy: Boolean? = null, isPrimary: Boolean? = null, forceRefresh: Boolean = false, cacheTTL: Duration = ESIM_LIST_TTL, includeBase64QrCode: Boolean = false` | `List<AssignedEsim>` | Non-archived eSIMs only. See **`showLegacy` has three cases** below |
 | `getArchivedEsims` | `showLegacy: Boolean? = null, isPrimary: Boolean? = null, forceRefresh: Boolean = false, cacheTTL: Duration = ESIM_LIST_TTL, includeBase64QrCode: Boolean = false` | `List<AssignedEsim>` | Archived eSIMs only. See **`showLegacy` has three cases** below |
 | `getEsimByIccid` | `iccid: String, forceRefresh: Boolean = false, cacheTTL: Duration = ESIM_DETAILS_TTL, includeBase64QrCode: Boolean = false` | `AssignedEsim` | Get one eSIM from `customer/esims/{iccid}/details/` |
-| `updateEsim` | `iccid: String, name: String? = null, isAutoTopUp: Boolean? = null, isArchived: Boolean? = null, isPrimary: Boolean? = null` | `Unit` | Update eSIM settings. Sends a JSON body with only the fields given, so a rename leaves `is_primary`, `archived` and `auto_top_up` untouched (a form body reset them). **Throws if the server rejects the write** — on a non-2xx response, or when the success body is not the API's `eSIM updated successfully`, matching the iOS SDK |
-| `updateEsimPrimaryStatus` | `iccid: String, isPrimary: Boolean` | `Unit` | Convenience wrapper for the primary flag |
+| `updateEsim` | `iccid: String, name: String? = null, isAutoTopUp: Boolean? = null, isArchived: Boolean? = null, isPrimary: Boolean? = null` | `Unit` | Update eSIM settings. Sends a JSON body with only the fields given, so a rename leaves `is_primary`, `archived` and `auto_top_up` untouched (a form body reset them). Set the primary eSIM with `updateEsim(iccid, isPrimary = true)`. **Throws if the server rejects the write** — on a non-2xx response, or when the success body is not the API's `eSIM updated successfully`, matching the iOS SDK |
 | `invalidateCache` | — | `Unit` | Drop this repository's cached entries |
 
 Cached: `ESIM_LIST_TTL` = 24 h for lists, `ESIM_DETAILS_TTL` = 5 min for details. `…Result` twins: `getEsimsResult`, `getActiveEsimsResult`, `getArchivedEsimsResult`, `getEsimByIccidResult`.
@@ -729,13 +846,13 @@ Leaving the parameter out lets the API decide by tenant; `false` states the choi
 |----------|-----------|---------|-------------|
 | `getOrderHistory` | `withLoyaltyPoints: Boolean = false, forceRefresh: Boolean = false, cacheTTL: Duration = ORDERS_LIST_TTL` | `List<OrderHistoryItem>` | Past orders. `withLoyaltyPoints = true` asks the API for the points earned and spent on each |
 | `getOrderDetails` | `orderUuid: String, forceRefresh: Boolean = false, cacheTTL: Duration = ORDER_DETAIL_TTL` | `OrderDetail` | Get detailed order info |
-| `getOrdersPageResult` | `limit: Int = ORDERS_PAGE_LIMIT, offset: Int = 0, withLoyaltyPoints: Boolean = false, forceRefresh: Boolean = false, cacheTTL: Duration = ORDERS_LIST_TTL` | `RepositoryResult<OrdersPage>` | Paged order read. `OrdersRepository.ORDERS_PAGE_LIMIT` is 100 |
+| `getOrdersPage` | `limit: Int = ORDERS_PAGE_LIMIT, offset: Int = 0, withLoyaltyPoints: Boolean = false, forceRefresh: Boolean = false, cacheTTL: Duration = ORDERS_LIST_TTL` | `OrdersPage` | Paged order read. `OrdersRepository.ORDERS_PAGE_LIMIT` is 100 |
 | `getOrderInvoice` | `orderUuid: String` | `ByteArray` | Download the order's PDF invoice bytes |
 | `awaitSettlement` | `orderUuid: String, interval: Duration = SETTLEMENT_INTERVAL, timeout: Duration = SETTLEMENT_TIMEOUT` | `OrderSettlement` | Poll every `interval` for up to `timeout` until the order is fulfilled, has failed, or the wait runs out. See [OrderSettlement](#ordersettlement) |
-| `trackOrder` | `orderUuid: String` | `Unit` | Mark the order's conversion as tracked (never throws) |
+| `trackOrder` | `orderUuid: String` | `Unit` | Mark the order's conversion as tracked. Throws an `SdkError` when the call fails |
 | `invalidateCache` | — | `Unit` | Drop this repository's cached entries |
 
-Cached: `ORDERS_LIST_TTL` = 10 min, `ORDER_DETAIL_TTL` = 5 min. `SETTLEMENT_INTERVAL` = 3 s, `SETTLEMENT_TIMEOUT` = 120 s. `…Result` twins: `getOrderHistoryResult`, `getOrderDetailsResult`.
+Cached: `ORDERS_LIST_TTL` = 10 min, `ORDER_DETAIL_TTL` = 5 min. `SETTLEMENT_INTERVAL` = 3 s, `SETTLEMENT_TIMEOUT` = 120 s. `…Result` twins: `getOrderHistoryResult`, `getOrderDetailsResult`, `getOrdersPageResult`.
 
 `getOrderDetails` retries an order still in `pending` status up to 5 times, one second apart, before returning it.
 
@@ -749,11 +866,15 @@ Cached: `ORDERS_LIST_TTL` = 10 min, `ORDER_DETAIL_TTL` = 5 min. `SETTLEMENT_INTE
 |----------|-----------|---------|-------------|
 | `getPaymentIntent` | `request: PaymentRequest` | `PaymentResponse` | Create Stripe payment intent |
 | `getPaymentMethods` | `discountCode: String? = null` | `List<SavedPaymentMethod>` | The customer's saved cards, from `GET /customer/payment-methods/`. With `discountCode`, adds `discount_code` and returns only the cards eligible for that code; blank counts as absent. Empty when none |
-| `deletePaymentMethod` | `paymentMethodId: String` | `DeletePaymentMethodResponse` | `DELETE /customer/payment-methods/{id}/`. Returns the backend's confirmation (`detail`, `"Payment method removed."`; an empty `204` gives one with no message); any other status throws `SdkError.NetworkError` with that status and the backend's message |
+| `deletePaymentMethod` | `paymentMethodId: String` | `DeletePaymentMethodResponse` | `DELETE /customer/payment-methods/{id}/`. Returns the backend's confirmation (`detail`, `"Payment method removed."`; an empty `204` gives one with no message); any other status throws `SdkError.ApiError` with that status and the backend's message |
 | `createPaymentMethodSetupIntent` | — | `PaymentMethodSetupIntent` | `POST /customer/payment-methods/setup-intent/` with no body. A Stripe SetupIntent for collecting a new card without charging it |
-| `verifyPaymentMethod` | `paymentMethodId: String, discountCode: String` | `SavedPaymentMethod` | `POST /customer/payment-methods/verify/` with `payment_method_id` and `discount_code`. Returns the card when it is eligible. Throws `SdkError.NetworkError` with `statusCode` `400` and the backend's `detail` as `message` when the card is not eligible, and `404` when the card is not the customer's |
-| `payWithStoredPaymentMethod` | `paymentMethodId: String, transactionType: String, packageTypeId: Int, iccid: String? = null, discountCode: String? = null` | `PaymentResponse` | Charge a saved card for a purchase; no Stripe sheet. Sends `stored_payment_method` and no `auto_top_up` / `save_payment_method`; `discountCode` adds `discount_code`. `iccid` only with `PaymentRequest.Type.TOP_UP` |
-| `startSmartPayPayment` | `transactionType: String, packageTypeId: Int, iccid: String? = null, loyaltyPointsAmount: Double? = null, redirectUrl: String` | `PaymentResponse` | Start a SmartPay (Bank Muscat) hosted checkout. Sends `payment_method = "smartpay"`, `auto_top_up = false` and `redirect_url`. Open `transaction.uri` in a Custom Tab, then call `OrdersRepository.awaitSettlement` with the order UUID from the return link `https://<tenant host>/order/<n>?id=<uuid>`. `iccid` only with `PaymentRequest.Type.TOP_UP` |
+| `verifyPaymentMethod` | `paymentMethodId: String, discountCode: String` | `SavedPaymentMethod` | `POST /customer/payment-methods/verify/` with `payment_method_id` and `discount_code`. Returns the card when it is eligible. Throws `SdkError.ApiError` with `statusCode` `400` and the backend's `detail` as `message` when the card is not eligible, and `404` when the card is not the customer's |
+| `payWithStoredPaymentMethod` | `paymentMethodId: String, transactionType: TransactionType, packageTypeId: Int, iccid: String? = null, discountCode: String? = null` | `PaymentResponse` | Charge a saved card for a purchase; no Stripe sheet. Sends `stored_payment_method` and no `auto_top_up` / `save_payment_method`; `discountCode` adds `discount_code`. `iccid` only with `TransactionType.TOP_UP` |
+| `startSmartPayPayment` | `transactionType: TransactionType, packageTypeId: Int, iccid: String? = null, loyaltyPointsAmount: Double? = null, redirectUrl: String` | `PaymentResponse` | Start a SmartPay (Bank Muscat) hosted checkout. Sends `payment_method = "smartpay"`, `auto_top_up = false` and `redirect_url`. Open `transaction.uri` in a Custom Tab, then call `OrdersRepository.awaitSettlement` with the order UUID from the return link `https://<tenant host>/order/<n>?id=<uuid>`. `iccid` only with `TransactionType.TOP_UP` |
+
+`TransactionType` is an enum in `io.esimplified.sdk.model`: `BUY` (`"buy"`) or `TOP_UP` (`"top-up"`). See [TransactionType](#transactiontype-enum).
+
+A rejected payment throws `SdkError.ApiError`. When the error body carries a payment `type`, that `type` is the `apiCode`. See [Error handling](#where-each-failure-comes-from).
 
 **SavedPaymentMethod:** `paymentMethodId`, `cardBrand` (as the backend sends it, e.g. `"visa"`), `cardLast4`, `cardExpMonth: Int?`, `cardExpYear: Int?`.
 
@@ -802,17 +923,17 @@ PaymentRequest(
 | `getLoyaltyBalanceResult` | `forceRefresh: Boolean = true, cacheTTL: Duration = KREDS_BALANCE_TTL` | `RepositoryResult<KredsLoyaltyBalanceResponse?>` | The same read, reported rather than thrown. See the note below |
 | `getKredsQuote` | `packageTypeId: Int, loyaltyPointsAmount: Double` | `KredsQuoteResponse` | Get pricing quote with Kreds |
 | `getMokafaaQuote` | `packageTypeId: Int, loyaltyPointsToUse: Int` | `KredsQuoteResponse` | Get pricing quote with Mokafaa points |
-| `initiateMokafaaOtp` | `purpose: String, platform: String = MokafaaOtpInitiateRequest.Platform.ANDROID` | `MokafaaOtpInitiateResponse` | Start a Mokafaa OTP session (`purpose`: `enrollment` or `checkout`); countdown should be driven by `expiresAt`. `Platform.ANDROID` is `"android"` |
+| `initiateMokafaaOtp` | `purpose: MokafaaOtpPurpose, platform: String = MokafaaOtpInitiateRequest.Platform.ANDROID` | `MokafaaOtpInitiateResponse` | Start a Mokafaa OTP session. `purpose` is `MokafaaOtpPurpose.ENROLLMENT` or `MokafaaOtpPurpose.CHECKOUT`; countdown should be driven by `expiresAt`. `Platform.ANDROID` is `"android"` |
 | `validateMokafaaOtp` | `sessionId: String, otp: String, points: Int? = null, packageTypeId: Int? = null` | `MokafaaOtpValidateResponse` | Validate the SMS OTP; `points` required for checkout, omitted for enrollment |
 | `invalidateCache` | — | `Unit` | Drop this repository's cached entries |
 
-Mokafaa methods throw `LoyaltyApiException(httpCode, message)` on HTTP errors — `message` is the backend error verbatim, `httpCode` lets callers branch on 400/401/503.
+Mokafaa methods throw `SdkError.ApiError` on HTTP errors — `message` is the backend error verbatim, `statusCode` lets callers branch on 400/401/503.
 
 **`getLoyaltyBalance` vs `getLoyaltyBalanceResult`** — both perform the identical cached read; they differ only in how a failure reaches you.
 
 `getLoyaltyBalanceResult` is the underlying call. It never throws for a network or backend failure: it returns a `RepositoryResult` whose `value` is the balance, and on failure falls back to the expired cache entry with `isStale = true` and `failure` set to the `SdkError`. If nothing was ever cached, `value` is `null` — which is why the result type is `KredsLoyaltyBalanceResponse?` rather than non-null.
 
-`getLoyaltyBalance` calls it and unwraps. A non-null value is returned as-is; if `value` is `null` it rethrows the recorded failure, so it always hands back a non-null balance or throws.
+`getLoyaltyBalance` calls it and unwraps. A non-null value is returned as-is; if `value` is `null` it throws the recorded `SdkError`, so it always hands back a non-null balance or throws.
 
 Use `getLoyaltyBalanceResult` when you want to render a last-known balance while offline and flag it as stale; use `getLoyaltyBalance` when a balance you cannot obtain should be an error path.
 
@@ -842,12 +963,14 @@ Cached (`THEME_TTL` = 1 h). `…Result` twins: `fetchPageThemeResult`, `fetchDes
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
 | `fetchDestinationFaqs` | `countryNameSlug: String, forceRefresh: Boolean = false, cacheTTL: Duration = FAQS_TTL` | `List<Faq>` | FAQs for a destination slug |
-| `fetchTerms` | `language: String, forceRefresh: Boolean = false, cacheTTL: Duration = FAQS_TTL` | `ContentDocument?` | Terms of service as a structured document |
-| `fetchPrivacy` | `language: String, forceRefresh: Boolean = false, cacheTTL: Duration = FAQS_TTL` | `ContentDocument?` | Privacy policy as a structured document |
-| `fetchFaqs` | `language: String, forceRefresh: Boolean = false, cacheTTL: Duration = FAQS_TTL` | `ContentDocument?` | General FAQs as a structured document |
+| `fetchTerms` | `language: String, forceRefresh: Boolean = false, cacheTTL: Duration = FAQS_TTL` | `ContentDocument` | Terms of service as a structured document |
+| `fetchPrivacy` | `language: String, forceRefresh: Boolean = false, cacheTTL: Duration = FAQS_TTL` | `ContentDocument` | Privacy policy as a structured document |
+| `fetchFaqs` | `language: String, forceRefresh: Boolean = false, cacheTTL: Duration = FAQS_TTL` | `ContentDocument` | General FAQs as a structured document |
 | `invalidateCache` | — | `Unit` | Drop this repository's cached entries |
 
 Cached (`FAQS_TTL` = 24 h). `…Result` twins: `fetchDestinationFaqsResult`, `fetchTermsResult`, `fetchPrivacyResult`, `fetchFaqsResult`.
+
+With nothing cached and a failed request, the four plain reads throw an `SdkError`. The `…Result` twins return `null` (or an empty list for `fetchDestinationFaqsResult`) with the failure.
 
 The three content documents come back in the customer's language. `language` is **not** sent to the
 server — it only keys the cache, so switching language does not serve you the previous language's
@@ -875,7 +998,8 @@ answers in comes from the `accept-language` header the SDK already sends on ever
 A promo whose fields the API omits or nulls still decodes: every field but `slug` and `title` is
 nullable, and those two fall back to an empty string. One incomplete promo therefore never empties the
 carousel. When the network read fails and an expired entry is cached, the previous carousel comes back
-flagged `isStale`; with nothing cached you get an empty list and the failure on the `…Result` twin.
+flagged `isStale`. With nothing cached, `fetchPromos` throws an `SdkError` and `fetchPromosResult`
+returns an empty list with the failure.
 
 ---
 
@@ -890,8 +1014,8 @@ Cached (`LOCALIZATION_TTL` = 1 h), one entry per `include`. `…Result` twin: `f
 
 The endpoint is public, so it works before sign-in. A list that was not requested comes back empty
 and its default `null`. When the network read fails and an expired entry is cached, the previous
-lists come back flagged `isStale`; with nothing cached you get an empty `Localization` and the
-failure on the `…Result` twin.
+lists come back flagged `isStale`. With nothing cached, `fetchLocalization` throws an `SdkError` and
+`fetchLocalizationResult` returns an empty `Localization` with the failure.
 
 ---
 
@@ -918,7 +1042,7 @@ Cached (`STORE_REVIEW_TTL` = 24 h). `…Result` twin: `fetchStoreReviewResult`.
 
 ### PhoneVerificationRepository
 
-Customer-token calls. Both throw an `SdkError.NetworkError` carrying the API's `code` (see [Error handling](#7-error-handling)).
+Customer-token calls. Both throw an `SdkError.ApiError` carrying the API's `code` (see [Error handling](#7-error-handling)).
 
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
@@ -929,11 +1053,22 @@ Customer-token calls. Both throw an `SdkError.NetworkError` carrying the API's `
 
 ### VouchersRepository
 
+Each method returns the response and throws an `SdkError` on failure.
+
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
-| `redeemVoucher` | `code: String` | `Result<VoucherRedeemResponse>` | Redeem a voucher code |
-| `previewGiftCard` | `pin: String` | `Result<GiftCardPreviewResponse>` | Show the package a gift-card PIN unlocks, without spending the card. Read-only and repeatable |
-| `redeemGiftCard` | `request: GiftCardRedeemRequest` | `Result<GiftCardRedeemResponse>` | Redeem a gift-card PIN. A signed-in customer sends only the `pin`; a guest also sends name, email and `marketingOptIn`. The result is `isRedeemed` (200, order created) or `awaitsEmailVerification` (201, order created, eSIM delivered after `AuthRepository.verifyEmail`). A 400 is InComm's verdict and carries a `gift_card_*` code; 404 means the tenant has no gift cards; 409 and 503 mean try again shortly |
+| `redeemVoucher` | `code: String` | `VoucherRedeemResponse` | Redeem a voucher code |
+| `previewGiftCard` | `pin: String` | `GiftCardPreviewResponse` | Show the package a gift-card PIN unlocks, without spending the card. Read-only and repeatable |
+| `redeemGiftCard` | `request: GiftCardRedeemRequest` | `GiftCardRedeemResponse` | Redeem a gift-card PIN. A signed-in customer sends only the `pin`; a guest also sends name, email and `marketingOptIn`. The result is `isRedeemed` (200, order created) or `awaitsEmailVerification` (201, order created, eSIM delivered after `AuthRepository.verifyEmail`). A 400 is InComm's verdict and carries a `gift_card_*` code; 404 means the tenant has no gift cards; 409 and 503 mean try again shortly |
+
+```kotlin
+try {
+    val preview = EsimplifiedSdk.vouchersRepository.previewGiftCard(pin)
+    showPackage(preview.giftCardPackage)
+} catch (error: SdkError) {
+    if (error.hasApiCode(ApiErrorCode.GIFT_CARD_INVALID)) showInvalidPin() else showError(error)
+}
+```
 
 ---
 
@@ -948,12 +1083,16 @@ Customer-token calls. Both throw an `SdkError.NetworkError` carrying the API's `
 
 ### UserRepository
 
+The signed-in customer's profile, preferences and location.
+
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
-| `saveEsimSupportedPopupFlag` | `value: Boolean` | `Unit` | Save eSIM supported popup state |
-| `getEsimSupportedPopupFlag` | — | `Boolean` | Get eSIM supported popup state |
-| `saveEsimNotSupporterPopupFlag` | `value: Boolean` | `Unit` | Save eSIM not-supported popup state |
-| `getEsimNotSupportedPopupFlag` | — | `Boolean` | Get eSIM not-supported popup state |
+| `fetchProfile` | — | `Customer` | `GET api/v2/customer/` — the customer of record. Throws `SdkError.AuthenticationRequired` when no customer is signed in. Merges in the loyalty provider and enrolment from `customer/preferences/` and saves the customer to the session |
+| `updateProfile` | `firstName: String? = null, lastName: String? = null, phoneNumber: String? = null, email: String? = null, password: String? = null` | `ProfileResponse` | Partial profile update, then re-fetch the customer. Sends only the fields you pass: `first_name`, `last_name`, `phone_number` (blank counts as absent), `new_email` (only when it differs from the stored email) and `password` (blank counts as absent). Throws `SdkError.ApiError` when the server rejects the update |
+| `updatePreferences` | `preferredLanguage: String?, preferredCurrency: String?` | `Customer` | Update language/currency prefs, then re-fetch the customer |
+| `getUserLocation` | — | `UserLocationResponse` | Get the customer's location by IP (never cached) |
+
+`updateProfile` and `updatePreferences` call `fetchProfile()` after a successful write, so the `Customer` saved to the session is the server's. If that re-fetch fails, the SDK patches the session's customer with the values you sent instead, so an update never fails because the follow-up read did.
 
 ---
 
@@ -967,8 +1106,10 @@ Types you meet in signatures that are not models. Each is defined once; the firs
 |---|---|
 | `SdkEnvironment` | [Configuring and creating the SDK](#sdkenvironment) |
 | `SdkLogger`, `SdkLogLevel` | [Configuring and creating the SDK](#sdklogger) |
+| `TokenRefresher`, `RefreshedTokens` | [Renewing tokens through your own backend](#renewing-tokens-through-your-own-backend) |
 | `SdkError` and its six cases | [Error handling](#7-error-handling) |
-| `InvalidRefreshTokenException`, `LoyaltyApiException`, `PaymentApiException`, `SecureStorageInitException` | [Error handling](#7-error-handling) |
+| `SecureStorageInitException` | [Error handling](#where-each-failure-comes-from) |
+| `TransactionType`, `MokafaaOtpPurpose` | [Order and payment models](#transactiontype-enum), [Mokafaa models](#mokafaaotppurpose-enum) |
 | `OrdersPage` | [Order and payment models](#orderspage) |
 | `PackagesPage` | [Catalogue and eSIM models](#packagespage) |
 
@@ -1005,8 +1146,8 @@ Implement this to control how auth state is managed in your app.
 | `getAccessToken` | — | `String` | Get current access token |
 | `getRefreshToken` | — | `String` | Get current refresh token |
 | `getAuthState` | — | `Auth` | Get full auth state |
-| `save` | `auth: Auth` | `Unit` | Save auth state |
-| `onAuthenticationFailed` | — | `Unit` | Called when the server rejects a token refresh; defaults to saving `Auth.Unauthenticated` |
+| `save` | `auth: Auth` | `Unit` | Save auth state. Also called with the new tokens after every token renewal, including one done by a `TokenRefresher` |
+| `onAuthenticationFailed` | — | `Unit` | Called when a token renewal is rejected, when a `TokenRefresher` fails, and when `loginWithRefreshToken` is rejected; defaults to saving `Auth.Unauthenticated` |
 
 ### SecureStorageProvider
 
@@ -1036,19 +1177,6 @@ Auth.Authenticated(
 ```
 
 `Auth.Authenticated.isExpired` is `true` once the token is within five minutes of `expires`, which is the window the SDK refreshes in.
-
-### TokenProvider
-
-```kotlin
-interface TokenProvider {
-    fun getAccessToken(): String?
-    fun getRefreshToken(): String?
-    fun saveTokens(access: String, refresh: String)
-    suspend fun refreshAccessToken(): Boolean
-}
-```
-
-Public but unused: nothing in the SDK consumes a `TokenProvider`, and supplying one has no effect. Token storage is `SecureStorageProvider` and session state is `SessionManager`. Listed here only because it is visible on the public surface.
 
 ---
 
@@ -1334,6 +1462,8 @@ Decoding is total: any wire value the enum does not recognise becomes `UNKNOWN` 
 
 ### UserLocationResponse
 
+Returned by `UserRepository.getUserLocation`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | location | LocationDetails? | Location info |
@@ -1557,7 +1687,7 @@ The mutable customer payload. You build this yourself to pass into `PaymentsRepo
 
 ### ProfileResponse
 
-Returned by `register`, `updateProfile` and `updateCustomerProfile`.
+Returned by `AuthRepository.register` and `UserRepository.updateProfile`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -1610,7 +1740,7 @@ Change/reset password request payload. Built internally by `AuthRepository.chang
 
 ### UpdateCustomerPreferencesRequest
 
-Built internally by `AuthRepository.updatePreferences`.
+Built internally by `UserRepository.updatePreferences`.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -1637,6 +1767,7 @@ Only non-null fields are sent.
 | email | String? | The verified email address |
 | detail | String? | Backend detail message |
 | isVerified | Boolean | Whether the address is now verified (`email_verified`) |
+| newlyVerified | Boolean? | The backend's `newly_verified` flag. `null` when the backend does not send it |
 
 ### PhoneOtpChannel (Enum)
 
@@ -1700,7 +1831,7 @@ A phone-number country code. Standalone helper — no repository returns it. Par
 
 ## 10c. Token models
 
-These describe the OAuth2 exchange the SDK performs for you. Token handling is internal; the one place you receive a `GetTokenResponse` is `AuthRepository.signInWithGoogleResponse`.
+These describe the OAuth2 exchange the SDK performs for you. Token handling is internal; you receive a `GetTokenResponse` from `AuthRepository.login` and `AuthRepository.signInWithGoogle`. On a response either method returns, `user` and `accessToken` are always set.
 
 ### GetTokenResponse
 
@@ -1719,7 +1850,7 @@ These describe the OAuth2 exchange the SDK performs for you. Token handling is i
 
 ### GetTokenIntrospectResponse
 
-Token introspection result. Public, but not reachable through any repository method in 2.0.0.
+Token introspection result. Public, but not returned by any repository method.
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -1935,6 +2066,15 @@ The payload you build for `PaymentsRepository.getPaymentIntent`. Use the nested 
 | redirectUrl | String? | Where SmartPay returns the customer (`redirect_url`); serialised only when set |
 | discountCode | String? | A partner discount code (`discount_code`) the stored-card charge is priced under. Serialised only when set |
 
+### TransactionType (Enum)
+
+What `PaymentsRepository.payWithStoredPaymentMethod` and `startSmartPayPayment` take as `transactionType`. The SDK sends `value` as the payment's `type`.
+
+| Value | `value` | Meaning |
+|-------|---------|---------|
+| `BUY` | `buy` | A new eSIM |
+| `TOP_UP` | `top-up` | A top-up for the eSIM named by `iccid` |
+
 ### SavedPaymentMethod
 
 A card the backend has on file for the customer. Returned by `PaymentsRepository.getPaymentMethods` and `verifyPaymentMethod`.
@@ -2091,9 +2231,18 @@ Not a model — a constant holder. `LoyaltyProvider.KREDS` is `"kreds"`, `Loyalt
 
 ## 10g. Mokafaa models
 
+### MokafaaOtpPurpose (Enum)
+
+What `LoyaltyRepository.initiateMokafaaOtp` takes as `purpose`. The SDK sends `value`.
+
+| Value | `value` | Meaning |
+|-------|---------|---------|
+| `ENROLLMENT` | `enrollment` | Enrol the customer in Mokafaa |
+| `CHECKOUT` | `checkout` | Burn points on a purchase |
+
 ### MokafaaOtpInitiateRequest
 
-Built internally by `initiateMokafaaOtp`. Its nested constants are the values you pass: `MokafaaOtpInitiateRequest.Purpose.ENROLLMENT` / `CHECKOUT`, and `MokafaaOtpInitiateRequest.Platform.ANDROID`.
+Built internally by `initiateMokafaaOtp` from the `MokafaaOtpPurpose` you pass. Its one nested constant, `MokafaaOtpInitiateRequest.Platform.ANDROID`, is the default `platform`.
 
 | Field | Type | Description |
 |-------|------|-------------|

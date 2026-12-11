@@ -12,8 +12,15 @@ import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.impl.AuthRepositoryImpl
 import io.esimplified.sdk.repository.impl.EsimRepositoryImpl
 import io.esimplified.sdk.repository.impl.OrdersRepositoryImpl
+import io.esimplified.sdk.repository.impl.UserRepositoryImpl
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -40,6 +47,7 @@ class AuthRepositoryImplTest {
     private lateinit var sessionManager: DefaultSessionManager
     private lateinit var apiService: ApiService
     private lateinit var authRepository: AuthRepositoryImpl
+    private lateinit var userRepository: UserRepositoryImpl
     private lateinit var cache: SdkCache
 
     @Before
@@ -61,6 +69,7 @@ class AuthRepositoryImplTest {
             .create()
 
         authRepository = AuthRepositoryImpl(apiService, sessionManager, fakeStorage, cache)
+        userRepository = UserRepositoryImpl(apiService, sessionManager, fakeStorage)
     }
 
     @After
@@ -169,7 +178,7 @@ class AuthRepositoryImplTest {
         )
 
         val failure = runCatching { authRepository.login("test@example.com", "password") }
-            .exceptionOrNull() as SdkError.NetworkError
+            .exceptionOrNull() as SdkError.ApiError
 
         assertEquals(400, failure.statusCode)
         assertEquals("invalid_grant", failure.apiCode)
@@ -185,7 +194,7 @@ class AuthRepositoryImplTest {
         )
 
         val failure = runCatching { authRepository.login("test@example.com", "password") }
-            .exceptionOrNull() as SdkError.NetworkError
+            .exceptionOrNull() as SdkError.ApiError
 
         assertTrue(failure.hasApiCode(ApiErrorCode.EMAIL_NOT_VERIFIED))
         assertTrue(failure.isEmailNotVerified)
@@ -199,7 +208,7 @@ class AuthRepositoryImplTest {
         )
 
         val failure = runCatching { authRepository.login("test@example.com", "password") }
-            .exceptionOrNull() as SdkError.NetworkError
+            .exceptionOrNull() as SdkError.ApiError
 
         assertEquals("invalid_grant", failure.apiCode)
         assertFalse(failure.isEmailNotVerified)
@@ -227,7 +236,7 @@ class AuthRepositoryImplTest {
                 )
         )
 
-        val user = authRepository.login("test@example.com", "password")
+        val user = authRepository.login("test@example.com", "password").user!!
 
         assertEquals(1, mockWebServer.requestCount)
         assertEquals("mokafaa", user.loyaltyProvider)
@@ -272,13 +281,13 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `updateCustomerProfile can send a phone number on its own`() = runTest {
+    fun `updateProfile can send a phone number on its own`() = runTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         serveProfile(
             """{ "customer_id": "user-123", "email": "test@example.com" }"""
         )
 
-        authRepository.updateCustomerProfile(phoneNumber = "+27831234567")
+        userRepository.updateProfile(phoneNumber = "+27831234567")
 
         val body = mockWebServer.takeRequest().body.readUtf8()
         assertTrue(body.contains("\"phone_number\":\"+27831234567\""))
@@ -291,13 +300,56 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `updateCustomerProfile sends only the fields it was given`() = runTest {
+    fun `updateProfile keeps the saved phone number when a blank one is passed`() = runTest {
+        seedAuthenticatedSession(refreshToken = "original-refresh-token")
+        serveProfile(
+            """{ "customer_id": "user-123", "email": "test@example.com", "phone_number": "+27830000000" }"""
+        )
+
+        userRepository.updateProfile(firstName = "Kieran", phoneNumber = "")
+
+        val body = mockWebServer.takeRequest().body.readUtf8()
+        assertFalse(body.contains("phone_number"))
+        assertEquals(
+            "+27830000000",
+            (sessionManager.getAuthState() as Auth.Authenticated).user.phoneNumber
+        )
+    }
+
+    @Test
+    fun `updateProfile keeps the saved phone number for a blank one when the profile refresh fails`() = runTest {
+        sessionManager.save(
+            Auth.Authenticated(
+                user = Customer(id = "user-123", email = "test@example.com", phoneNumber = "+27830000000"),
+                accessToken = "old-access-token",
+                refreshToken = "original-refresh-token",
+                expires = LocalDateTime.now().plusSeconds(3600)
+            )
+        )
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path.orEmpty().contains("customer/edit")) {
+                    MockResponse().setResponseCode(200).setBody("""{"updated": true, "success": true}""")
+                } else {
+                    MockResponse().setResponseCode(500)
+                }
+        }
+
+        userRepository.updateProfile(firstName = "Kieran", phoneNumber = "")
+
+        val user = (sessionManager.getAuthState() as Auth.Authenticated).user
+        assertEquals("+27830000000", user.phoneNumber)
+        assertEquals("Kieran", user.firstName)
+    }
+
+    @Test
+    fun `updateProfile sends only the fields it was given`() = runTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         serveProfile(
             """{ "customer_id": "user-123", "email": "test@example.com" }"""
         )
 
-        authRepository.updateCustomerProfile(phoneNumber = "+27831234567")
+        userRepository.updateProfile(phoneNumber = "+27831234567")
 
         val body = mockWebServer.takeRequest().body.readUtf8()
         assertEquals("""{"phone_number":"+27831234567"}""", body)
@@ -310,7 +362,7 @@ class AuthRepositoryImplTest {
             """{ "customer_id": "user-123", "email": "test@example.com" }"""
         )
 
-        authRepository.updateProfile(
+        userRepository.updateProfile(
             email = "test@example.com",
             firstName = "Kieran",
             lastName = "Tester",
@@ -332,7 +384,7 @@ class AuthRepositoryImplTest {
             """{ "customer_id": "user-123", "email": "test@example.com" }"""
         )
 
-        authRepository.updateProfile(
+        userRepository.updateProfile(
             email = "new@example.com",
             firstName = "Kieran",
             lastName = "Tester",
@@ -345,13 +397,13 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `updateCustomerProfile leaves the stored email alone when none is supplied`() = runTest {
+    fun `updateProfile leaves the stored email alone when none is supplied`() = runTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         serveProfile(
             """{ "customer_id": "user-123", "email": "test@example.com" }"""
         )
 
-        authRepository.updateCustomerProfile(firstName = "Kieran")
+        userRepository.updateProfile(firstName = "Kieran")
 
         assertEquals(
             "test@example.com",
@@ -360,11 +412,11 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `getUser does not clobber a refresh token rotated during the request`() = runTest {
+    fun `fetchProfile does not clobber a refresh token rotated during the request`() = runTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         simulateInterceptorRotationDuringPreferencesCall(tokenResponseBody = "{}")
 
-        authRepository.getUser()
+        userRepository.fetchProfile()
 
         assertEquals("interceptor-rotated-refresh-token", sessionManager.getRefreshToken())
     }
@@ -393,13 +445,54 @@ class AuthRepositoryImplTest {
     }
 
     @Test
+    fun `fetchProfile throws AuthenticationRequired when no customer is signed in`() = runTest {
+        serveProfile("""{ "customer_id": "user-123" }""")
+
+        val error = runCatching { userRepository.fetchProfile() }.exceptionOrNull()
+
+        assertTrue(error is SdkError.AuthenticationRequired)
+        assertEquals(0, mockWebServer.requestCount)
+    }
+
+    @Test
+    fun `cancelling fetchProfile while preferences load does not save the profile`() = runBlocking {
+        seedAuthenticatedSession(refreshToken = "original-refresh-token")
+        val preferencesRequested = CountDownLatch(1)
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("customer/preferences") -> {
+                        preferencesRequested.countDown()
+                        MockResponse().setResponseCode(200).setBody("{}").setBodyDelay(2, TimeUnit.SECONDS)
+                    }
+                    path.contains("api/v2/customer/") -> MockResponse()
+                        .setResponseCode(200)
+                        .setBody("""{ "customer_id": "user-123", "email": "fresh@example.com" }""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val job = launch(Dispatchers.IO) { userRepository.fetchProfile() }
+        assertTrue(preferencesRequested.await(5, TimeUnit.SECONDS))
+        job.cancelAndJoin()
+
+        assertTrue(job.isCancelled)
+        assertEquals(
+            "test@example.com",
+            (sessionManager.getAuthState() as Auth.Authenticated).user.email
+        )
+    }
+
+    @Test
     fun `fetchProfile requests the customer endpoint with a trailing slash`() = runTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         serveProfile("""{ "customer_id": "user-123", "referral_code": "FETCH1" }""")
 
-        val user = authRepository.fetchProfile()
+        val user = userRepository.fetchProfile()
 
-        assertEquals("FETCH1", user?.referralCode)
+        assertEquals("FETCH1", user.referralCode)
         val paths = (1..mockWebServer.requestCount).map { mockWebServer.takeRequest().path }
         assertTrue(paths.contains("/api/v2/customer/"))
     }
@@ -409,7 +502,7 @@ class AuthRepositoryImplTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         serveProfile("""{ "customer_id": "user-123", "unique_referral_code": "ALIAS9" }""")
 
-        assertEquals("ALIAS9", authRepository.fetchProfile()?.referralCode)
+        assertEquals("ALIAS9", userRepository.fetchProfile().referralCode)
         assertEquals(
             "ALIAS9",
             (sessionManager.getAuthState() as Auth.Authenticated).user.referralCode
@@ -421,7 +514,7 @@ class AuthRepositoryImplTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token", referralCode = "KEEPME")
         serveProfile("""{ "customer_id": "user-123", "email": "test@example.com" }""")
 
-        assertEquals("KEEPME", authRepository.fetchProfile()?.referralCode)
+        assertEquals("KEEPME", userRepository.fetchProfile().referralCode)
         assertEquals(
             "KEEPME",
             (sessionManager.getAuthState() as Auth.Authenticated).user.referralCode
@@ -429,16 +522,16 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `getUser still returns the profile and keeps the loyalty provider merge`() = runTest {
+    fun `fetchProfile keeps the loyalty provider merge`() = runTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         serveProfile(
             profileBody = """{ "customer_id": "user-123", "referral_code": "LEGACY1" }""",
             preferencesBody = """{ "customer_id": "user-123", "loyalty_provider": "mokafaa" }"""
         )
 
-        val user = authRepository.getUser()
+        val user = userRepository.fetchProfile()
 
-        assertEquals("LEGACY1", user?.referralCode)
+        assertEquals("LEGACY1", user.referralCode)
         assertEquals("mokafaa", user?.loyaltyProvider)
     }
 
@@ -457,7 +550,7 @@ class AuthRepositoryImplTest {
             preferencesBody = """{ "customer_id": "user-123", "unique_referral_code": "AFTERPATCH" }"""
         )
 
-        val returned = authRepository.updatePreferences(
+        val returned = userRepository.updatePreferences(
             preferredLanguage = "ar",
             preferredCurrency = "SAR"
         )
@@ -489,7 +582,7 @@ class AuthRepositoryImplTest {
             }
         }
 
-        authRepository.updatePreferences(preferredLanguage = "fr", preferredCurrency = "EUR")
+        userRepository.updatePreferences(preferredLanguage = "fr", preferredCurrency = "EUR")
 
         val savedUser = (sessionManager.getAuthState() as Auth.Authenticated).user
         assertEquals("fr", savedUser.preferredLanguage)
@@ -498,13 +591,13 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `updateCustomerProfile re-fetches the full profile after a partial edit response`() = runTest {
+    fun `updateProfile re-fetches the full profile after a partial edit response`() = runTest {
         seedAuthenticatedSession(refreshToken = "original-refresh-token")
         serveProfile(
             """{ "customer_id": "user-123", "email": "test@example.com", "referral_code": "EDIT7" }"""
         )
 
-        authRepository.updateCustomerProfile(firstName = "Kieran")
+        userRepository.updateProfile(firstName = "Kieran")
 
         val savedUser = (sessionManager.getAuthState() as Auth.Authenticated).user
         assertEquals("EDIT7", savedUser.referralCode)
@@ -513,7 +606,7 @@ class AuthRepositoryImplTest {
 
     // region Google sign-in
     @Test
-    fun `signInWithGoogleResponse reports a newly created account and saves the session`() = runTest {
+    fun `signInWithGoogle reports a newly created account and saves the session`() = runTest {
         enqueueGoogleSignIn(newUser = true)
 
         val response = googleSignInResponse()
@@ -524,7 +617,7 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `signInWithGoogleResponse leaves newUser null for an existing account`() = runTest {
+    fun `signInWithGoogle leaves newUser null for an existing account`() = runTest {
         enqueueGoogleSignIn(newUser = null)
 
         assertEquals(null, googleSignInResponse().newUser)
@@ -542,10 +635,10 @@ class AuthRepositoryImplTest {
     }
 
     @Test
-    fun `signInWithGoogle still returns the customer and saves the session`() = runTest {
+    fun `signInWithGoogle returns the customer inside the response and saves the session`() = runTest {
         enqueueGoogleSignIn(newUser = true)
 
-        val customer = authRepository.signInWithGoogle(
+        val response = authRepository.signInWithGoogle(
             email = "test@example.com",
             firstName = "Test",
             lastName = "User",
@@ -555,7 +648,7 @@ class AuthRepositoryImplTest {
             idToken = "google-id-token",
         )
 
-        assertEquals("user-123", customer.id)
+        assertEquals("user-123", response.user?.id)
         assertEquals("google-access-token", sessionManager.getAccessToken())
     }
 
@@ -566,7 +659,7 @@ class AuthRepositoryImplTest {
                 .setBody("""{"error":"invalid_grant","error_description":"Google token is not valid."}""")
         )
 
-        val failure = runCatching { googleSignInResponse() }.exceptionOrNull() as SdkError.NetworkError
+        val failure = runCatching { googleSignInResponse() }.exceptionOrNull() as SdkError.ApiError
 
         assertEquals(400, failure.statusCode)
         assertFalse(sessionManager.isAuthenticated())
@@ -579,11 +672,11 @@ class AuthRepositoryImplTest {
                 .setBody("""{"user": { "customer_id": "user-123", "email": "test@example.com" }}""")
         )
 
-        assertTrue(runCatching { googleSignInResponse() }.exceptionOrNull() is SdkError.NetworkError)
+        assertTrue(runCatching { googleSignInResponse() }.exceptionOrNull() is SdkError.ApiError)
         assertFalse(sessionManager.isAuthenticated())
     }
 
-    private suspend fun googleSignInResponse() = authRepository.signInWithGoogleResponse(
+    private suspend fun googleSignInResponse() = authRepository.signInWithGoogle(
         email = "test@example.com",
         firstName = "Test",
         lastName = "User",
@@ -744,8 +837,8 @@ class AuthRepositoryImplTest {
 
         val failure = runCatching { authRepository.forgotPassword("not-an-email") }.exceptionOrNull()
 
-        assertTrue(failure is SdkError.NetworkError)
-        assertEquals(400, (failure as SdkError.NetworkError).statusCode)
+        assertTrue(failure is SdkError.ApiError)
+        assertEquals(400, (failure as SdkError.ApiError).statusCode)
     }
     // endregion
 

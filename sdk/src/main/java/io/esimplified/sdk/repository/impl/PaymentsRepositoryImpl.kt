@@ -1,5 +1,7 @@
 package io.esimplified.sdk.repository.impl
 
+import io.esimplified.sdk.network.SdkError
+
 import io.esimplified.sdk.repository.PaymentsRepository
 
 import io.esimplified.sdk.auth.Auth
@@ -10,12 +12,12 @@ import io.esimplified.sdk.model.DeletePaymentMethodResponse
 import io.esimplified.sdk.model.PaymentRequest
 import io.esimplified.sdk.model.PaymentResponse
 import io.esimplified.sdk.model.SavedPaymentMethod
+import io.esimplified.sdk.model.TransactionType
 import io.esimplified.sdk.model.VerifyPaymentMethodRequest
 import io.esimplified.sdk.network.ApiErrorMessage
 import io.esimplified.sdk.network.ApiService
-import io.esimplified.sdk.network.PaymentApiException
 import io.esimplified.sdk.repository.apiRejection
-import io.esimplified.sdk.repository.asNetworkError
+import io.esimplified.sdk.repository.asApiError
 import io.esimplified.sdk.repository.orNullIfBlank
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
@@ -45,9 +47,13 @@ internal class PaymentsRepositoryImpl(
                 }
             }
             if (parsed?.type != null) {
-                throw PaymentApiException(e.code(), parsed.type, parsed.message ?: parsed.detail)
+                throw SdkError.ApiError(
+                    statusCode = e.code(),
+                    message = parsed.message ?: parsed.detail ?: ApiErrorMessage.FALLBACK,
+                    apiCode = parsed.type,
+                )
             }
-            throw e.asNetworkError(parsed?.detail, errorBody)
+            throw e.asApiError(parsed?.detail, errorBody)
         }
     }
     // endregion
@@ -57,7 +63,7 @@ internal class PaymentsRepositoryImpl(
         try {
             apiService.getPaymentMethods(discountCode = discountCode.orNullIfBlank())
         } catch (e: HttpException) {
-            throw e.asNetworkError()
+            throw e.asApiError()
         }
 
     override suspend fun deletePaymentMethod(paymentMethodId: String): DeletePaymentMethodResponse {
@@ -77,7 +83,7 @@ internal class PaymentsRepositoryImpl(
         try {
             apiService.createPaymentMethodSetupIntent()
         } catch (e: HttpException) {
-            throw e.asNetworkError()
+            throw e.asApiError()
         }
 
     override suspend fun verifyPaymentMethod(
@@ -92,18 +98,18 @@ internal class PaymentsRepositoryImpl(
                 )
             )
         } catch (e: HttpException) {
-            throw e.asNetworkError()
+            throw e.asApiError()
         }
 
     override suspend fun payWithStoredPaymentMethod(
         paymentMethodId: String,
-        transactionType: String,
+        transactionType: TransactionType,
         packageTypeId: Int,
         iccid: String?,
         discountCode: String?,
     ): PaymentResponse = getPaymentIntent(
         PaymentRequest(
-            type = transactionType,
+            type = transactionType.value,
             iccid = iccid,
             customer = CustomerDetails(email = userEmail()),
             packageTypeId = packageTypeId,
@@ -114,14 +120,14 @@ internal class PaymentsRepositoryImpl(
     )
 
     override suspend fun startSmartPayPayment(
-        transactionType: String,
+        transactionType: TransactionType,
         packageTypeId: Int,
         iccid: String?,
         loyaltyPointsAmount: Double?,
         redirectUrl: String,
     ): PaymentResponse = getPaymentIntent(
         PaymentRequest(
-            type = transactionType,
+            type = transactionType.value,
             iccid = iccid,
             customer = CustomerDetails(email = userEmail()),
             packageTypeId = packageTypeId,

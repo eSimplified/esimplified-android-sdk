@@ -6,6 +6,7 @@ import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.MarketingRepository
 import io.esimplified.sdk.repository.RepositoryResult
 import io.esimplified.sdk.repository.cachedListResult
+import io.esimplified.sdk.repository.listOrThrow
 import kotlin.time.Duration
 
 internal class MarketingRepositoryImpl(
@@ -14,6 +15,12 @@ internal class MarketingRepositoryImpl(
 ) : MarketingRepository {
 
     // region Promos
+    override suspend fun fetchPromos(
+        language: String,
+        forceRefresh: Boolean,
+        cacheTTL: Duration,
+    ): List<Promo> = fetchPromosResult(language, forceRefresh, cacheTTL).listOrThrow()
+
     override suspend fun fetchPromosResult(
         language: String,
         forceRefresh: Boolean,

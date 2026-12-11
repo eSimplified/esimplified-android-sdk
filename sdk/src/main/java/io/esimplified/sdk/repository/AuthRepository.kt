@@ -11,7 +11,7 @@ import io.esimplified.sdk.model.GetTokenResponse
 interface AuthRepository {
 
     // region Authentication
-    suspend fun login(email: String, password: String): Customer
+    suspend fun login(email: String, password: String): GetTokenResponse
     suspend fun loginWithRefreshToken(refreshToken: String): Customer
     suspend fun signInWithGoogle(
         email: String,
@@ -21,19 +21,8 @@ interface AuthRepository {
         phoneNumber: String,
         providerAccountId: String,
         idToken: String
-    ): Customer
+    ): GetTokenResponse
 
-    suspend fun signInWithGoogleResponse(
-        email: String,
-        firstName: String,
-        lastName: String,
-        fullName: String,
-        phoneNumber: String,
-        providerAccountId: String,
-        idToken: String
-    ): GetTokenResponse {
-        throw UnsupportedOperationException("signInWithGoogleResponse is not implemented")
-    }
     // endregion
 
     // region Registration
@@ -68,26 +57,6 @@ interface AuthRepository {
     suspend fun deleteProfile(): DeleteProfileResponse
     // endregion
 
-    // region User & Preferences
-    suspend fun getUser(): Customer?
-    suspend fun fetchProfile(): Customer? = getUser()
-    suspend fun updatePreferences(preferredLanguage: String?, preferredCurrency: String?): Customer
-    suspend fun updateProfile(
-        email: String,
-        firstName: String?,
-        lastName: String?,
-        phoneNumber: String?,
-        password: String
-    ): ProfileResponse
-
-    suspend fun updateCustomerProfile(
-        firstName: String? = null,
-        lastName: String? = null,
-        phoneNumber: String? = null,
-        email: String? = null,
-        password: String? = null,
-    ): ProfileResponse
-    // endregion
 
     // region Session
     suspend fun logout()

@@ -52,6 +52,14 @@ internal class OrdersRepositoryImpl(
             ).results
         }
 
+    override suspend fun getOrdersPage(
+        limit: Int,
+        offset: Int,
+        withLoyaltyPoints: Boolean,
+        forceRefresh: Boolean,
+        cacheTTL: Duration,
+    ): OrdersPage = ordersPageResult(limit, offset, withLoyaltyPoints, forceRefresh, cacheTTL).valueOrThrow()
+
     override suspend fun getOrdersPageResult(
         limit: Int,
         offset: Int,
@@ -59,7 +67,22 @@ internal class OrdersRepositoryImpl(
         forceRefresh: Boolean,
         cacheTTL: Duration,
     ): RepositoryResult<OrdersPage> {
-        val result = cache.cachedResult<OrdersPage>(
+        val result = ordersPageResult(limit, offset, withLoyaltyPoints, forceRefresh, cacheTTL)
+        return RepositoryResult(
+            value = result.value ?: OrdersPage(),
+            isStale = result.isStale,
+            failure = result.failure,
+        )
+    }
+
+    private suspend fun ordersPageResult(
+        limit: Int,
+        offset: Int,
+        withLoyaltyPoints: Boolean,
+        forceRefresh: Boolean,
+        cacheTTL: Duration,
+    ): RepositoryResult<OrdersPage?> =
+        cache.cachedResult<OrdersPage>(
             ordersPageKey(withLoyaltyPoints, limit, offset),
             forceRefresh,
             cacheTTL,
@@ -75,12 +98,6 @@ internal class OrdersRepositoryImpl(
                 hasMore = !response.next.isNullOrEmpty(),
             )
         }
-        return RepositoryResult(
-            value = result.value ?: OrdersPage(),
-            isStale = result.isStale,
-            failure = result.failure,
-        )
-    }
 
     override suspend fun getOrderDetails(
         orderUuid: String,
@@ -168,11 +185,7 @@ internal class OrdersRepositoryImpl(
         apiRead { apiService.getOrderInvoice(orderUuid).bytes() }
 
     override suspend fun trackOrder(orderUuid: String) {
-        runCatching {
-            apiService.getOrderStatus(orderUuid)
-        }.onFailure {
-            SdkLog.e("Order conversion tracking failed", it)
-        }
+        apiRead { apiService.getOrderStatus(orderUuid) }
     }
     // endregion
 

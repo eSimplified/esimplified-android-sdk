@@ -52,6 +52,16 @@ class OrdersRepositoryDefaultSettlementTest {
             cacheTTL: Duration,
         ): RepositoryResult<OrdersPage> = RepositoryResult(OrdersPage())
 
+        override suspend fun getOrdersPage(
+            limit: Int,
+            offset: Int,
+            withLoyaltyPoints: Boolean,
+            forceRefresh: Boolean,
+            cacheTTL: Duration,
+        ): OrdersPage = OrdersPage()
+
+        override suspend fun getOrderInvoice(orderUuid: String): ByteArray = ByteArray(0)
+
         override suspend fun trackOrder(orderUuid: String) = Unit
     }
 
@@ -78,6 +88,16 @@ class OrdersRepositoryDefaultSettlementTest {
             forceRefresh: Boolean,
             cacheTTL: Duration,
         ): RepositoryResult<OrdersPage> = RepositoryResult(OrdersPage())
+
+        override suspend fun getOrdersPage(
+            limit: Int,
+            offset: Int,
+            withLoyaltyPoints: Boolean,
+            forceRefresh: Boolean,
+            cacheTTL: Duration,
+        ): OrdersPage = OrdersPage()
+
+        override suspend fun getOrderInvoice(orderUuid: String): ByteArray = ByteArray(0)
 
         override suspend fun trackOrder(orderUuid: String) = Unit
     }
@@ -108,6 +128,16 @@ class OrdersRepositoryDefaultSettlementTest {
             forceRefresh: Boolean,
             cacheTTL: Duration,
         ): RepositoryResult<OrdersPage> = RepositoryResult(OrdersPage())
+
+        override suspend fun getOrdersPage(
+            limit: Int,
+            offset: Int,
+            withLoyaltyPoints: Boolean,
+            forceRefresh: Boolean,
+            cacheTTL: Duration,
+        ): OrdersPage = OrdersPage()
+
+        override suspend fun getOrderInvoice(orderUuid: String): ByteArray = ByteArray(0)
 
         override suspend fun trackOrder(orderUuid: String) = Unit
     }
@@ -150,7 +180,7 @@ class OrdersRepositoryDefaultSettlementTest {
     fun `a failed read is ignored and polling continues`() = runTest {
         val orders = ScriptedOrders(
             listOf(
-                RepositoryResult<OrderDetail?>(null, failure = SdkError.NetworkError(500, "boom")),
+                RepositoryResult<OrderDetail?>(null, failure = SdkError.ApiError(500, "boom")),
                 ok(order("success", iccid = "8901")),
             )
         )
@@ -168,7 +198,7 @@ class OrdersRepositoryDefaultSettlementTest {
                 RepositoryResult<OrderDetail?>(
                     order("success", iccid = "8901"),
                     isStale = true,
-                    failure = SdkError.NetworkError(500, "boom"),
+                    failure = SdkError.ApiError(500, "boom"),
                 ),
                 ok(order("success", iccid = "8902")),
             )

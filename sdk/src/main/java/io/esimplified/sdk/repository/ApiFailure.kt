@@ -23,17 +23,17 @@ internal inline fun <T> apiRead(fetch: () -> T): T =
 // region Classifying a failure
 internal fun Throwable.asSdkError(): SdkError = when {
     this is SdkError -> this
-    this is HttpException -> asNetworkError()
+    this is HttpException -> asApiError()
     this is SerializationException -> SdkError.DecodingError(this)
     isOfflineFailure() -> SdkError.NoInternetConnection()
     else -> SdkError.Unknown(this)
 }
 
-internal fun HttpException.asNetworkError(
+internal fun HttpException.asApiError(
     fallback: String? = null,
     body: String? = ApiErrorMessage.body(this),
-): SdkError.NetworkError =
-    SdkError.NetworkError(
+): SdkError.ApiError =
+    SdkError.ApiError(
         statusCode = code(),
         message = ApiErrorMessage.parseOrNull(body) ?: fallback.orFallback(message()),
         apiCode = ApiErrorMessage.code(body),
@@ -44,7 +44,7 @@ internal fun apiRejection(
     fallback: String? = null,
     statusCode: Int = HttpURLConnection.HTTP_OK,
     apiCode: String? = null,
-): SdkError.NetworkError = SdkError.NetworkError(statusCode, message.orFallback(fallback), apiCode)
+): SdkError.ApiError = SdkError.ApiError(statusCode, message.orFallback(fallback), apiCode)
 
 private fun String?.orFallback(fallback: String?): String =
     this?.trim()?.ifEmpty { null }
@@ -64,9 +64,8 @@ private fun Throwable.isOfflineFailure(): Boolean {
 // endregion
 
 // region Unwrapping
-internal fun SdkError?.originalOrSelf(): Throwable = when (this) {
+internal fun SdkError?.orUnknown(): SdkError = when (this) {
     null -> SdkError.Unknown(IllegalStateException("No cached value and no failure recorded"))
-    is SdkError.Unknown -> cause ?: this
     else -> this
 }
 // endregion

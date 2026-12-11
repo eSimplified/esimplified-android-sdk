@@ -1,5 +1,7 @@
 package io.esimplified.sdk.repository.impl
 
+import io.esimplified.sdk.repository.asApiError
+
 import io.esimplified.sdk.repository.LoyaltyRepository
 
 import io.esimplified.sdk.model.KredsQuoteRequest
@@ -8,11 +10,10 @@ import io.esimplified.sdk.model.KredsQuoteResponse
 import io.esimplified.sdk.model.LoyaltyProvider
 import io.esimplified.sdk.model.MokafaaOtpInitiateRequest
 import io.esimplified.sdk.model.MokafaaOtpInitiateResponse
+import io.esimplified.sdk.model.MokafaaOtpPurpose
 import io.esimplified.sdk.model.MokafaaOtpValidateRequest
 import io.esimplified.sdk.model.MokafaaOtpValidateResponse
-import io.esimplified.sdk.network.ApiErrorMessage
 import io.esimplified.sdk.network.ApiService
-import io.esimplified.sdk.network.LoyaltyApiException
 import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.RepositoryResult
 import io.esimplified.sdk.repository.apiRead
@@ -54,15 +55,15 @@ internal class LoyaltyRepositoryImpl(
                 )
             )
         } catch (e: HttpException) {
-            throw LoyaltyApiException(e.code(), ApiErrorMessage.parseOrNull(e) ?: e.message)
+            throw e.asApiError()
         }
     }
 
-    override suspend fun initiateMokafaaOtp(purpose: String, platform: String): MokafaaOtpInitiateResponse {
+    override suspend fun initiateMokafaaOtp(purpose: MokafaaOtpPurpose, platform: String): MokafaaOtpInitiateResponse {
         try {
-            return apiService.initiateMokafaaOtp(MokafaaOtpInitiateRequest(purpose, platform))
+            return apiService.initiateMokafaaOtp(MokafaaOtpInitiateRequest(purpose.value, platform))
         } catch (e: HttpException) {
-            throw LoyaltyApiException(e.code(), ApiErrorMessage.parseOrNull(e) ?: e.message)
+            throw e.asApiError()
         }
     }
 
@@ -77,7 +78,7 @@ internal class LoyaltyRepositoryImpl(
                 MokafaaOtpValidateRequest(sessionId, otp, points, packageTypeId)
             )
         } catch (e: HttpException) {
-            throw LoyaltyApiException(e.code(), ApiErrorMessage.parseOrNull(e) ?: e.message)
+            throw e.asApiError()
         }
     }
 

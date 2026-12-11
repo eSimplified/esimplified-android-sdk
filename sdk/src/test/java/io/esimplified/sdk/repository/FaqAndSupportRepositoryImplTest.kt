@@ -7,6 +7,7 @@ import io.esimplified.sdk.model.ContentListMarker
 import io.esimplified.sdk.model.Faq
 import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.network.SdkCache
+import io.esimplified.sdk.network.SdkError
 import io.esimplified.sdk.repository.impl.FaqAndSupportRepositoryImpl
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -154,13 +155,13 @@ class FaqAndSupportRepositoryImplTest {
     }
 
     @Test
-    fun `a failed fetch with no cached data returns an empty list instead of throwing`() = runTest {
+    fun `a failed fetch with no cached data throws from the plain method`() = runTest {
         enqueueServerError()
         val repo = FaqAndSupportRepositoryImpl(apiService, cache)
 
-        val faqs = repo.fetchDestinationFaqs("south-africa")
+        val failure = runCatching { repo.fetchDestinationFaqs("south-africa") }.exceptionOrNull()
 
-        assertTrue(faqs.isEmpty())
+        assertTrue("Expected an SdkError, got $failure", failure is SdkError)
     }
 
     @Test
@@ -293,12 +294,12 @@ class FaqAndSupportRepositoryImplTest {
     }
 
     @Test
-    fun `a failed document fetch with no cached data returns null from the plain method`() = runTest {
+    fun `a failed document fetch with no cached data throws from the plain method`() = runTest {
         enqueueServerError()
 
-        val document = FaqAndSupportRepositoryImpl(apiService, cache).fetchFaqs("en")
+        val failure = runCatching { FaqAndSupportRepositoryImpl(apiService, cache).fetchFaqs("en") }.exceptionOrNull()
 
-        assertNull(document)
+        assertTrue("Expected an SdkError, got $failure", failure is SdkError)
     }
 
     @Test

@@ -56,7 +56,7 @@ class ApiErrorCodeTest {
 
         val failure = runCatching { VisaRewardsRepositoryImpl(apiService).getIframe(isEU = false) }.exceptionOrNull()
 
-        val error = failure as SdkError.NetworkError
+        val error = failure as SdkError.ApiError
         assertEquals(403, error.statusCode)
         assertEquals("phone_verification_required", error.apiCode)
         assertTrue(error.hasApiCode(ApiErrorCode.PHONE_VERIFICATION_REQUIRED))
@@ -70,7 +70,7 @@ class ApiErrorCodeTest {
                 .setBody("""{"code":"phone_verification_required","detail":"Verify your phone first."}""")
         )
 
-        val failure = VouchersRepositoryImpl(apiService).redeemVoucher("ABC").exceptionOrNull() as SdkError.NetworkError
+        val failure = runCatching { VouchersRepositoryImpl(apiService).redeemVoucher("ABC") }.exceptionOrNull() as SdkError.ApiError
 
         assertTrue(failure.hasApiCode(ApiErrorCode.PHONE_VERIFICATION_REQUIRED))
     }
@@ -82,9 +82,9 @@ class ApiErrorCodeTest {
                 .setBody("""{"detail":"This gift card has already been redeemed.","code":"gift_card_already_redeemed"}""")
         )
 
-        val failure = VouchersRepositoryImpl(apiService)
-            .redeemGiftCard(GiftCardRedeemRequest(pin = "1234567890123456"))
-            .exceptionOrNull() as SdkError.NetworkError
+        val failure = runCatching {
+            VouchersRepositoryImpl(apiService).redeemGiftCard(GiftCardRedeemRequest(pin = "1234567890123456"))
+        }.exceptionOrNull() as SdkError.ApiError
 
         assertEquals(400, failure.statusCode)
         assertTrue(failure.hasApiCode(ApiErrorCode.GIFT_CARD_ALREADY_REDEEMED))
@@ -100,7 +100,7 @@ class ApiErrorCodeTest {
 
         val failure = runCatching { PromoCodeRepositoryImpl(apiService, json).addPromoCode("SAVE") }.exceptionOrNull()
 
-        val error = failure as SdkError.NetworkError
+        val error = failure as SdkError.ApiError
         assertEquals(403, error.statusCode)
         assertTrue(error.hasApiCode(ApiErrorCode.PHONE_VERIFICATION_REQUIRED))
         assertEquals("Verify your phone first.", error.message)
@@ -112,7 +112,7 @@ class ApiErrorCodeTest {
     fun `a body without a code leaves apiCode null`() = runTest {
         mockWebServer.enqueue(MockResponse().setResponseCode(400).setBody("""{"detail":"Bad request."}"""))
 
-        val failure = VouchersRepositoryImpl(apiService).redeemVoucher("ABC").exceptionOrNull() as SdkError.NetworkError
+        val failure = runCatching { VouchersRepositoryImpl(apiService).redeemVoucher("ABC") }.exceptionOrNull() as SdkError.ApiError
 
         assertNull(failure.apiCode)
         assertFalse(failure.hasApiCode(ApiErrorCode.INVALID_CODE))
@@ -122,7 +122,7 @@ class ApiErrorCodeTest {
     fun `an empty code is treated as no code`() = runTest {
         mockWebServer.enqueue(MockResponse().setResponseCode(400).setBody("""{"code":"","detail":"Bad request."}"""))
 
-        val failure = VouchersRepositoryImpl(apiService).redeemVoucher("ABC").exceptionOrNull() as SdkError.NetworkError
+        val failure = runCatching { VouchersRepositoryImpl(apiService).redeemVoucher("ABC") }.exceptionOrNull() as SdkError.ApiError
 
         assertNull(failure.apiCode)
     }

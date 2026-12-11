@@ -30,6 +30,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.boolean
 import io.esimplified.sdk.model.SavedPaymentMethod
 import io.esimplified.sdk.model.PaymentRequest
+import io.esimplified.sdk.model.TransactionType
 import io.esimplified.sdk.model.CustomerDetails
 import io.esimplified.sdk.model.GiftCardRedeemRequest
 import io.esimplified.sdk.network.SdkError
@@ -131,9 +132,9 @@ class RepositoryIntegrationTest {
         enqueueJson(payload)
 
         val repo = AuthRepositoryImpl(apiService, sessionManager, storage, SdkCache())
-        val customer = repo.login("u2@e.com", "p")
+        val response = repo.login("u2@e.com", "p")
 
-        assertEquals("u-2", customer.id)
+        assertEquals("u-2", response.user?.id)
         assertEquals("new-tok", sessionManager.getAccessToken())
         assertTrue(sessionManager.isAuthenticated())
 
@@ -174,7 +175,7 @@ class RepositoryIntegrationTest {
         enqueueJson("""{"detail":"ok","data":{"order_id":"o9"}}""")
 
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        val response = repo.payWithStoredPaymentMethod("pm_1UGG", PaymentRequest.Type.TOP_UP, 42, "8901")
+        val response = repo.payWithStoredPaymentMethod("pm_1UGG", TransactionType.TOP_UP, 42, "8901")
 
         assertEquals("o9", response.transaction?.orderId)
         val recorded = mockWebServer.takeRequest()
@@ -199,7 +200,7 @@ class RepositoryIntegrationTest {
         enqueueJson("""{"detail":"ok","data":{"order_id":"o10"}}""")
 
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        val response = repo.payWithStoredPaymentMethod("pm_1UGG", PaymentRequest.Type.BUY, 42, discountCode = "EXAMPLE10")
+        val response = repo.payWithStoredPaymentMethod("pm_1UGG", TransactionType.BUY, 42, discountCode = "EXAMPLE10")
 
         assertEquals("o10", response.transaction?.orderId)
         val recorded = mockWebServer.takeRequest()
@@ -218,7 +219,7 @@ class RepositoryIntegrationTest {
         enqueueJson("""{"detail":"ok","data":{"order_id":"o11"}}""")
 
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        repo.payWithStoredPaymentMethod("pm_1UGG", PaymentRequest.Type.BUY, 42, discountCode = " ")
+        repo.payWithStoredPaymentMethod("pm_1UGG", TransactionType.BUY, 42, discountCode = " ")
 
         val body = Json.parseToJsonElement(mockWebServer.takeRequest().body.readUtf8()).jsonObject
         assertFalse(body.containsKey("discount_code"))
@@ -276,11 +277,11 @@ class RepositoryIntegrationTest {
     }
 
     @Test
-    fun `PaymentsRepository deletePaymentMethod surfaces a rejection as a NetworkError`() = runTest {
+    fun `PaymentsRepository deletePaymentMethod surfaces a rejection as an ApiError`() = runTest {
         enqueueJson("""{"detail":"Payment method not found."}""", code = 404)
 
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        val error = runCatching { repo.deletePaymentMethod("pm_missing") }.exceptionOrNull() as SdkError.NetworkError
+        val error = runCatching { repo.deletePaymentMethod("pm_missing") }.exceptionOrNull() as SdkError.ApiError
 
         assertEquals(404, error.statusCode)
         assertEquals("Payment method not found.", error.message)
@@ -319,22 +320,22 @@ class RepositoryIntegrationTest {
     }
 
     @Test
-    fun `PaymentsRepository verifyPaymentMethod surfaces an ineligible card as a 400 NetworkError with the backend detail`() = runTest {
+    fun `PaymentsRepository verifyPaymentMethod surfaces an ineligible card as a 400 ApiError with the backend detail`() = runTest {
         enqueueJson("""{"detail":"This card is not eligible for this offer."}""", code = 400)
 
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        val error = runCatching { repo.verifyPaymentMethod("pm_other", "EXAMPLE10") }.exceptionOrNull() as SdkError.NetworkError
+        val error = runCatching { repo.verifyPaymentMethod("pm_other", "EXAMPLE10") }.exceptionOrNull() as SdkError.ApiError
 
         assertEquals(400, error.statusCode)
         assertEquals("This card is not eligible for this offer.", error.message)
     }
 
     @Test
-    fun `PaymentsRepository verifyPaymentMethod surfaces an unattached card as a 404 NetworkError`() = runTest {
+    fun `PaymentsRepository verifyPaymentMethod surfaces an unattached card as a 404 ApiError`() = runTest {
         enqueueJson("""{"detail":"Payment method not found."}""", code = 404)
 
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        val error = runCatching { repo.verifyPaymentMethod("pm_missing", "EXAMPLE10") }.exceptionOrNull() as SdkError.NetworkError
+        val error = runCatching { repo.verifyPaymentMethod("pm_missing", "EXAMPLE10") }.exceptionOrNull() as SdkError.ApiError
 
         assertEquals(404, error.statusCode)
         assertEquals("Payment method not found.", error.message)
@@ -344,7 +345,7 @@ class RepositoryIntegrationTest {
     fun `PaymentsRepository startSmartPayPayment POSTs payments with smartpay, the return url, auto top-up off and no card or loyalty fields`() = runTest {
         enqueueJson("""{"detail":"Payment request created","data":{"uri":"https://osim.stage.esimplified.io/api/v2/payments/smartpay/checkout/tok/","order_id":"o7","is_intent":false}}""")
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        val response = repo.startSmartPayPayment(PaymentRequest.Type.BUY, 46576, redirectUrl = "https://osim-preview.vercel.app/order")
+        val response = repo.startSmartPayPayment(TransactionType.BUY, 46576, redirectUrl = "https://osim-preview.vercel.app/order")
         assertEquals("o7", response.transaction?.orderId)
         assertTrue(response.transaction?.uri.orEmpty().contains("/payments/smartpay/checkout/"))
         val recorded = mockWebServer.takeRequest()
@@ -367,7 +368,7 @@ class RepositoryIntegrationTest {
     fun `PaymentsRepository startSmartPayPayment carries the iccid and loyalty amount when given`() = runTest {
         enqueueJson("""{"detail":"ok","data":{"order_id":"o8","uri":"https://x/checkout/","is_intent":false}}""")
         val repo = PaymentsRepositoryImpl(apiService, sessionManager)
-        repo.startSmartPayPayment(PaymentRequest.Type.TOP_UP, 42, iccid = "8901", loyaltyPointsAmount = 1.5, redirectUrl = "https://osim.omantel.om/order")
+        repo.startSmartPayPayment(TransactionType.TOP_UP, 42, iccid = "8901", loyaltyPointsAmount = 1.5, redirectUrl = "https://osim.omantel.om/order")
         val body = Json.parseToJsonElement(mockWebServer.takeRequest().body.readUtf8()).jsonObject
         assertEquals("top-up", body["type"]?.jsonPrimitive?.content)
         assertEquals("8901", body["iccid"]?.jsonPrimitive?.content)
@@ -414,17 +415,6 @@ class RepositoryIntegrationTest {
     }
 
     @Test
-    fun `CountryRepository getCountriesBy passes query params`() = runTest {
-        enqueueJson("""{"count":0,"results":[]}""")
-
-        val repo = CountryRepositoryImpl(apiService, SdkCache())
-        repo.getCountriesBy(Destination(code = "US", name = "United States", region = "NA", slug = null))
-
-        val recorded = mockWebServer.takeRequest()
-        assertTrue(recorded.path!!.contains("country_code=US"))
-    }
-
-    @Test
     fun `CountryRepository search hits search endpoint with query`() = runTest {
         enqueueJson("""{"count":0,"results":[]}""")
 
@@ -439,11 +429,11 @@ class RepositoryIntegrationTest {
     // MARK: - PackagesRepository
 
     @Test
-    fun `PackagesRepository getPackages hits packages endpoint`() = runTest {
+    fun `PackagesRepository getPackagesPage hits packages endpoint`() = runTest {
         enqueueJson("""{"count":0,"results":[]}""")
 
         val repo = PackagesRepositoryImpl(apiService, SdkCache())
-        repo.getPackages(Destination(code = "US", name = null, region = null, slug = "united-states"))
+        repo.getPackagesPage(Destination(code = "US", name = null, region = null, slug = "united-states"))
 
         val recorded = mockWebServer.takeRequest()
         assertTrue(recorded.path!!.contains("/packages"))
@@ -451,11 +441,11 @@ class RepositoryIntegrationTest {
     }
 
     @Test
-    fun `PackagesRepository getPackages with a promo code sends promo_code`() = runTest {
+    fun `PackagesRepository getPackagesPage with a promo code sends promo_code`() = runTest {
         enqueueJson("""{"count":0,"results":[]}""")
 
         val repo = PackagesRepositoryImpl(apiService, SdkCache())
-        repo.getPackages(Destination(code = "US", name = null, region = null, slug = "united-states"), promoCode = "EXAMPLE10")
+        repo.getPackagesPage(Destination(code = "US", name = null, region = null, slug = "united-states"), promoCode = "EXAMPLE10")
 
         val recorded = mockWebServer.takeRequest()
         assertTrue(recorded.path!!.contains("/packages"))
@@ -464,11 +454,11 @@ class RepositoryIntegrationTest {
     }
 
     @Test
-    fun `PackagesRepository getPackages with a blank promo code sends no promo_code`() = runTest {
+    fun `PackagesRepository getPackagesPage with a blank promo code sends no promo_code`() = runTest {
         enqueueJson("""{"count":0,"results":[]}""")
 
         val repo = PackagesRepositoryImpl(apiService, SdkCache())
-        repo.getPackages(Destination(code = "US", name = null, region = null, slug = "united-states"), promoCode = " ")
+        repo.getPackagesPage(Destination(code = "US", name = null, region = null, slug = "united-states"), promoCode = " ")
 
         assertFalse(mockWebServer.takeRequest().path!!.contains("promo_code"))
     }
@@ -477,20 +467,16 @@ class RepositoryIntegrationTest {
     fun `PackagesRepository promo and plain package reads keep separate cache entries`() = runTest {
         enqueueJson("""{"count":1,"results":[]}""")
         enqueueJson("""{"count":2,"results":[]}""")
-        enqueueJson("""{"count":0,"results":[]}""")
-        enqueueJson("""{"count":0,"results":[]}""")
         enqueueJson("""{"count":3,"results":[]}""")
         val repo = PackagesRepositoryImpl(apiService, SdkCache())
         val destination = Destination(code = "US", name = null, region = null, slug = "united-states")
 
         val plainPage = repo.getPackagesPage(destination)
         val promoPage = repo.getPackagesPage(destination, promoCode = "EXAMPLE10")
-        repo.getPackages(destination)
-        repo.getPackages(destination, promoCode = "EXAMPLE10")
 
         assertEquals(1, plainPage.totalCount)
         assertEquals(2, promoPage.totalCount)
-        assertEquals(4, mockWebServer.requestCount)
+        assertEquals(2, mockWebServer.requestCount)
 
         val cachedPromoPage = repo.getPackagesPage(destination, promoCode = "EXAMPLE10")
         repo.invalidateCache()
@@ -498,7 +484,7 @@ class RepositoryIntegrationTest {
 
         assertEquals(2, cachedPromoPage.totalCount)
         assertEquals(3, refreshedPromoPage.totalCount)
-        assertEquals(5, mockWebServer.requestCount)
+        assertEquals(3, mockWebServer.requestCount)
     }
 
     // MARK: - EsimRepository
@@ -597,8 +583,7 @@ class RepositoryIntegrationTest {
 
         val repo = VouchersRepositoryImpl(apiService)
         val response = repo.redeemVoucher("CODE")
-        assertTrue(response.isSuccess)
-        val body = response.getOrNull()
+        val body = response
         assertNotNull(body)
         assertEquals(true, body?.redeemed)
         assertEquals("ord-1", body?.orderUUID)
@@ -612,8 +597,7 @@ class RepositoryIntegrationTest {
         enqueueJson("""{"package":{"package_type_id":990268,"name":"Australia 3 GB 10 Days","country":"AU","data":"3 GB","validity_days":10}}""")
 
         val response = VouchersRepositoryImpl(apiService).previewGiftCard("1234567890123456")
-        assertTrue(response.isSuccess)
-        val plan = response.getOrNull()!!.giftCardPackage
+        val plan = response.giftCardPackage
         assertEquals(990268, plan?.packageTypeId)
         assertEquals("Australia 3 GB 10 Days", plan?.name)
         assertEquals("AU", plan?.country)
@@ -632,8 +616,7 @@ class RepositoryIntegrationTest {
         enqueueJson("""{"redeemed":true,"order_uuid":"7d1e","package":{"package_type_id":990268,"name":"Australia 3 GB 10 Days"},"redirect_url":"order/1001?id=7d1e"}""")
 
         val response = VouchersRepositoryImpl(apiService).redeemGiftCard(GiftCardRedeemRequest(pin = "1234567890123456"))
-        assertTrue(response.isSuccess)
-        val body = response.getOrNull()!!
+        val body = response
         assertTrue(body.isRedeemed)
         assertFalse(body.awaitsEmailVerification)
         assertEquals("7d1e", body.orderUUID)
@@ -662,8 +645,7 @@ class RepositoryIntegrationTest {
             marketingOptIn = true,
         )
         val response = VouchersRepositoryImpl(apiService).redeemGiftCard(request)
-        assertTrue(response.isSuccess)
-        val body = response.getOrNull()!!
+        val body = response
         assertFalse(body.isRedeemed)
         assertTrue(body.awaitsEmailVerification)
         assertEquals("new@example.com", body.email)
@@ -693,12 +675,13 @@ class RepositoryIntegrationTest {
     // MARK: - UserRepository
 
     @Test
-    fun `UserRepository preferences are read and saved locally`() = runTest {
-        val repo = UserRepositoryImpl(storage)
-        repo.saveEsimSupportedPopupFlag(true)
-        assertEquals(true, repo.getEsimSupportedPopupFlag())
+    fun `UserRepository getUserLocation hits the location endpoint`() = runTest {
+        enqueueJson("""{"location":{"country":"ZA"}}""")
 
-        repo.saveEsimNotSupporterPopupFlag(true)
-        assertEquals(true, repo.getEsimNotSupportedPopupFlag())
+        val repo = UserRepositoryImpl(apiService, sessionManager, storage)
+        val response = repo.getUserLocation()
+
+        assertEquals("ZA", response.location?.country)
+        assertTrue(mockWebServer.takeRequest().path!!.contains("/get_country/"))
     }
 }

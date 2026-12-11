@@ -52,10 +52,10 @@ class TypedApiErrorTest {
             MockResponse().setResponseCode(400).setBody("""{"detail":"Voucher code is not valid."}""")
         )
 
-        val failure = VouchersRepositoryImpl(apiService).redeemVoucher("NOPE").exceptionOrNull()
+        val failure = runCatching { VouchersRepositoryImpl(apiService).redeemVoucher("NOPE") }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(400, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(400, (failure as SdkError.ApiError).statusCode)
         assertEquals("Voucher code is not valid.", failure.message)
     }
 
@@ -69,8 +69,8 @@ class TypedApiErrorTest {
             NotificationRepositoryImpl(apiService).getSettings()
         }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(422, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(422, (failure as SdkError.ApiError).statusCode)
         assertEquals("Notifications are disabled.", failure.message)
     }
 
@@ -83,8 +83,8 @@ class TypedApiErrorTest {
         val result = CountryRepositoryImpl(apiService, SdkCache()).getCountriesResult()
 
         val failure = result.failure
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(503, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(503, (failure as SdkError.ApiError).statusCode)
         assertEquals("Upstream is down.", failure.message)
         assertFalse(failure.isOffline)
     }
@@ -95,7 +95,7 @@ class TypedApiErrorTest {
             MockResponse().setResponseCode(400).setBody("""{"voucher_code":["This field is required."]}""")
         )
 
-        val failure = VouchersRepositoryImpl(apiService).redeemVoucher("").exceptionOrNull()
+        val failure = runCatching { VouchersRepositoryImpl(apiService).redeemVoucher("") }.exceptionOrNull()
 
         assertEquals("Voucher code: This field is required.", failure?.message)
     }
@@ -110,8 +110,8 @@ class TypedApiErrorTest {
             NotificationRepositoryImpl(apiService).getSettings()
         }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(500, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(500, (failure as SdkError.ApiError).statusCode)
         assertNotNull(failure.message)
         assertTrue("Expected a non-empty message", failure.message!!.isNotEmpty())
     }
@@ -124,7 +124,7 @@ class TypedApiErrorTest {
             NotificationRepositoryImpl(apiService).getSettings()
         }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
         assertTrue("Expected a non-empty message", failure!!.message!!.isNotEmpty())
     }
 

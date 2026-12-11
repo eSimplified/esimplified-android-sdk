@@ -85,8 +85,6 @@ interface EsimRepository {
         isPrimary: Boolean? = null,
     )
 
-    suspend fun updateEsimPrimaryStatus(iccid: String, isPrimary: Boolean) =
-        updateEsim(iccid = iccid, isPrimary = isPrimary)
     // endregion
 
     // region Cache

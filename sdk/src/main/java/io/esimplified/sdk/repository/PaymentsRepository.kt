@@ -5,44 +5,39 @@ import io.esimplified.sdk.model.DeletePaymentMethodResponse
 import io.esimplified.sdk.model.PaymentRequest
 import io.esimplified.sdk.model.PaymentResponse
 import io.esimplified.sdk.model.SavedPaymentMethod
+import io.esimplified.sdk.model.TransactionType
 
 interface PaymentsRepository {
     suspend fun getPaymentIntent(request: PaymentRequest): PaymentResponse
 
     // region Saved payment methods
-    suspend fun getPaymentMethods(discountCode: String? = null): List<SavedPaymentMethod> =
-        throw UnsupportedOperationException("getPaymentMethods is not implemented")
+    suspend fun getPaymentMethods(discountCode: String? = null): List<SavedPaymentMethod>
 
-    suspend fun deletePaymentMethod(paymentMethodId: String): DeletePaymentMethodResponse =
-        throw UnsupportedOperationException("deletePaymentMethod is not implemented")
+    suspend fun deletePaymentMethod(paymentMethodId: String): DeletePaymentMethodResponse
 
-    suspend fun createPaymentMethodSetupIntent(): PaymentMethodSetupIntent =
-        throw UnsupportedOperationException("createPaymentMethodSetupIntent is not implemented")
+    suspend fun createPaymentMethodSetupIntent(): PaymentMethodSetupIntent
 
     suspend fun verifyPaymentMethod(
         paymentMethodId: String,
         discountCode: String,
-    ): SavedPaymentMethod =
-        throw UnsupportedOperationException("verifyPaymentMethod is not implemented")
+    ): SavedPaymentMethod
 
     suspend fun payWithStoredPaymentMethod(
         paymentMethodId: String,
-        transactionType: String,
+        transactionType: TransactionType,
         packageTypeId: Int,
         iccid: String? = null,
         discountCode: String? = null,
-    ): PaymentResponse =
-        throw UnsupportedOperationException("payWithStoredPaymentMethod is not implemented")
+    ): PaymentResponse
     // endregion
 
     // region SmartPay
     suspend fun startSmartPayPayment(
-        transactionType: String,
+        transactionType: TransactionType,
         packageTypeId: Int,
         iccid: String? = null,
         loyaltyPointsAmount: Double? = null,
         redirectUrl: String,
-    ): PaymentResponse =
-        throw UnsupportedOperationException("startSmartPayPayment is not implemented")
+    ): PaymentResponse
     // endregion
 }

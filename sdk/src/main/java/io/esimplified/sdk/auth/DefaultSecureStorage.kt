@@ -2,125 +2,240 @@ package io.esimplified.sdk.auth
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import io.esimplified.sdk.SdkLog
+import java.security.KeyStore
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
-internal class DefaultSecureStorage(context: Context) : SecureStorageProvider {
+internal interface StorageKeyValues {
+    fun getString(key: String): String?
+    fun putString(key: String, value: String)
+    fun remove(key: String)
+    fun clear()
+}
 
-    private val prefs: SharedPreferences = createEncryptedPrefs(context)
+internal interface StorageCrypto {
+    fun hashKey(key: String): String
+    fun encrypt(plain: ByteArray, associatedData: ByteArray): ByteArray
+    fun decrypt(sealed: ByteArray, associatedData: ByteArray): ByteArray
+}
 
-    override fun secureLoad(key: String, default: String): String {
-        return try {
-            prefs.getString(key, default) ?: default
-        } catch (e: Exception) {
-            SdkLog.e("Failed to secureLoad key=$key", e)
-            default
-        }
-    }
+internal class DefaultSecureStorage internal constructor(
+    private val values: StorageKeyValues,
+    private val crypto: StorageCrypto,
+) : SecureStorageProvider {
 
-    override fun secureSave(value: String, forKey: String) {
-        try {
-            prefs.edit().putString(forKey, value).apply()
-        } catch (e: Exception) {
-            SdkLog.e("Failed to secureSave key=$forKey", e)
-        }
-    }
+    constructor(context: Context) : this(openStorage(context.applicationContext))
+
+    private constructor(opened: Pair<StorageKeyValues, StorageCrypto>) : this(opened.first, opened.second)
+
+    override fun secureLoad(key: String, default: String): String = read(key)?.let { decodeAs(it, default) } ?: default
+
+    override fun secureSave(value: String, forKey: String) = write(forKey, encode(value))
 
     override fun clearSecureStorage() {
         try {
-            prefs.edit().clear().apply()
+            values.clear()
         } catch (e: Exception) {
-            SdkLog.e("Failed to clearSecureStorage", e)
+            SdkLog.e("Failed to clear secure storage", e)
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    override fun <T> load(key: String, default: T): T {
-        return try {
-            when (default) {
-                is String -> (prefs.getString(key, default) ?: default) as T
-                is Boolean -> prefs.getBoolean(key, default) as T
-                is Int -> prefs.getInt(key, default) as T
-                is Long -> prefs.getLong(key, default) as T
-                is Float -> prefs.getFloat(key, default) as T
-                else -> default
-            }
+    override fun <T> load(key: String, default: T): T = read(key)?.let { decodeAs(it, default) } ?: default
+
+    override fun <T> save(value: T, forKey: String) {
+        val encoded = encode(value)
+        if (encoded == null) {
+            SdkLog.w("Unsupported type for save: ${value?.let { it::class.simpleName }}")
+            return
+        }
+        write(forKey, encoded)
+    }
+
+    private fun read(key: String): String? {
+        val storedKey = try {
+            crypto.hashKey(key)
         } catch (e: Exception) {
             SdkLog.e("Failed to load key=$key", e)
-            default
+            return null
         }
+        val sealed = values.getString(storedKey) ?: return null
+        return try {
+            String(crypto.decrypt(Base64.getDecoder().decode(sealed), storedKey.toByteArray()), Charsets.UTF_8)
+        } catch (e: Exception) {
+            SdkLog.e("Failed to decrypt key=$key; removing it", e)
+            values.remove(storedKey)
+            null
+        }
+    }
+
+    private fun write(key: String, encoded: String?) {
+        if (encoded == null) return
+        try {
+            val storedKey = crypto.hashKey(key)
+            val sealed = crypto.encrypt(encoded.toByteArray(Charsets.UTF_8), storedKey.toByteArray())
+            values.putString(storedKey, Base64.getEncoder().encodeToString(sealed))
+        } catch (e: Exception) {
+            SdkLog.e("Failed to save key=$key", e)
+        }
+    }
+
+    private fun encode(value: Any?): String? = when (value) {
+        is String -> "s:$value"
+        is Boolean -> "b:$value"
+        is Int -> "i:$value"
+        is Long -> "l:$value"
+        is Float -> "f:$value"
+        else -> null
     }
 
     @Suppress("UNCHECKED_CAST")
-    override fun <T> save(value: T, forKey: String) {
-        try {
-            val editor = prefs.edit()
-            when (value) {
-                is String -> editor.putString(forKey, value)
-                is Boolean -> editor.putBoolean(forKey, value)
-                is Int -> editor.putInt(forKey, value)
-                is Long -> editor.putLong(forKey, value)
-                is Float -> editor.putFloat(forKey, value)
-                else -> {
-                    SdkLog.w("Unsupported type for save: ${value?.let { it::class.simpleName }}")
-                    return
-                }
-            }
-            editor.apply()
-        } catch (e: Exception) {
-            SdkLog.e("Failed to save key=$forKey", e)
+    private fun <T> decodeAs(encoded: String, default: T): T? {
+        val type = encoded.substringBefore(':', "")
+        val raw = encoded.substringAfter(':', "")
+        val decoded: Any? = when {
+            type == "s" && (default is String || default == null) -> raw
+            type == "b" && default is Boolean -> raw.toBooleanStrictOrNull()
+            type == "i" && default is Int -> raw.toIntOrNull()
+            type == "l" && default is Long -> raw.toLongOrNull()
+            type == "f" && default is Float -> raw.toFloatOrNull()
+            else -> null
         }
+        return decoded as T?
     }
 
-    private companion object {
-        const val PREFS_NAME = "esimplified_sdk_secure_prefs"
+    internal companion object {
+        const val PREFS_NAME = "esimplified_sdk_keystore_prefs"
+        const val LEGACY_PREFS_NAME = "esimplified_sdk_secure_prefs"
+        const val AES_KEY_ALIAS = "esimplified_sdk_storage_aes"
+        const val HMAC_KEY_ALIAS = "esimplified_sdk_storage_hmac"
 
-        fun createEncryptedPrefs(context: Context): SharedPreferences {
+        private fun openStorage(context: Context): Pair<StorageKeyValues, StorageCrypto> {
+            context.deleteSharedPreferences(LEGACY_PREFS_NAME)
             return try {
-                buildEncryptedPrefs(context)
+                open(context)
             } catch (firstAttemptFailure: Exception) {
-                SdkLog.w(
-                    "EncryptedSharedPreferences init failed — wiping prefs file and retrying once",
-                    firstAttemptFailure,
-                )
-                context.deleteSharedPreferences(PREFS_NAME)
+                SdkLog.w("Keystore storage init failed; wiping and retrying once", firstAttemptFailure)
+                wipe(context)
                 try {
-                    buildEncryptedPrefs(context)
+                    open(context)
                 } catch (retryFailure: Exception) {
-                    SdkLog.e(
-                        "EncryptedSharedPreferences still failing after wipe — refusing to fall back to plaintext",
-                        retryFailure,
-                    )
+                    SdkLog.e("Keystore storage still failing after wipe; refusing to store tokens in plain text", retryFailure)
                     throw SecureStorageInitException(retryFailure)
                 }
             }
         }
 
-        fun buildEncryptedPrefs(context: Context): SharedPreferences {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            return EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+        private fun open(context: Context): Pair<StorageKeyValues, StorageCrypto> {
+            val crypto = KeystoreCrypto()
+            crypto.verify()
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return SharedPreferencesKeyValues(prefs) to crypto
+        }
+
+        private fun wipe(context: Context) {
+            context.deleteSharedPreferences(PREFS_NAME)
+            runCatching {
+                KeyStore.getInstance(KeystoreCrypto.ANDROID_KEYSTORE).apply {
+                    load(null)
+                    deleteEntry(AES_KEY_ALIAS)
+                    deleteEntry(HMAC_KEY_ALIAS)
+                }
+            }
         }
     }
 }
 
+internal class SharedPreferencesKeyValues(private val prefs: SharedPreferences) : StorageKeyValues {
+    override fun getString(key: String): String? = prefs.getString(key, null)
+    override fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
+    override fun remove(key: String) = prefs.edit().remove(key).apply()
+    override fun clear() = prefs.edit().clear().apply()
+}
+
+internal class KeystoreCrypto : StorageCrypto {
+
+    private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+
+    private val aesKey: SecretKey by lazy {
+        existingKey(DefaultSecureStorage.AES_KEY_ALIAS) ?: KeyGenerator
+            .getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            .apply {
+                init(
+                    KeyGenParameterSpec.Builder(
+                        DefaultSecureStorage.AES_KEY_ALIAS,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .build(),
+                )
+            }
+            .generateKey()
+    }
+
+    private val hmacKey: SecretKey by lazy {
+        existingKey(DefaultSecureStorage.HMAC_KEY_ALIAS) ?: KeyGenerator
+            .getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEYSTORE)
+            .apply {
+                init(KeyGenParameterSpec.Builder(DefaultSecureStorage.HMAC_KEY_ALIAS, KeyProperties.PURPOSE_SIGN).build())
+            }
+            .generateKey()
+    }
+
+    fun verify() {
+        val probe = "probe".toByteArray()
+        check(decrypt(encrypt(probe, probe), probe).contentEquals(probe)) { "Keystore round trip failed" }
+        hashKey("probe")
+    }
+
+    override fun hashKey(key: String): String {
+        val mac = Mac.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256)
+        mac.init(hmacKey)
+        return Base64.getUrlEncoder().encodeToString(mac.doFinal(key.toByteArray(Charsets.UTF_8)))
+    }
+
+    override fun encrypt(plain: ByteArray, associatedData: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, aesKey)
+        cipher.updateAAD(associatedData)
+        return cipher.iv + cipher.doFinal(plain)
+    }
+
+    override fun decrypt(sealed: ByteArray, associatedData: ByteArray): ByteArray {
+        require(sealed.size > IV_LENGTH) { "Sealed value too short" }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, aesKey, GCMParameterSpec(TAG_BITS, sealed, 0, IV_LENGTH))
+        cipher.updateAAD(associatedData)
+        return cipher.doFinal(sealed, IV_LENGTH, sealed.size - IV_LENGTH)
+    }
+
+    private fun existingKey(alias: String): SecretKey? =
+        (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey
+
+    companion object {
+        const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val IV_LENGTH = 12
+        private const val TAG_BITS = 128
+    }
+}
+
 /**
- * Thrown when the SDK cannot initialise encrypted storage even after a wipe-and-retry.
+ * Thrown when the SDK cannot initialise its encrypted storage even after a wipe-and-retry.
  *
  * Consumers must handle this at SDK init by signing the user out and re-prompting for
- * credentials. The SDK will NOT silently fall back to unencrypted storage — auth tokens
- * and other sensitive values would otherwise be written in plaintext on the device.
+ * credentials. The SDK will NOT fall back to unencrypted storage.
  */
 class SecureStorageInitException(cause: Throwable) : Exception(
-    "EncryptedSharedPreferences could not be initialised. " +
+    "Encrypted storage could not be initialised. " +
         "The SDK refuses to fall back to plaintext storage. " +
         "Sign the user out and prompt them to re-authenticate.",
     cause,

@@ -18,4 +18,6 @@ data class VerifyEmailResponse(
     val detail: String? = null,
     @SerialName("email_verified")
     val isVerified: Boolean = false,
+    @SerialName("newly_verified")
+    val newlyVerified: Boolean? = null,
 )

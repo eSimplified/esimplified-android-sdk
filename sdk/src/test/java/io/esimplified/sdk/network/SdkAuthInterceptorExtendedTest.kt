@@ -170,8 +170,8 @@ class SdkAuthInterceptorExtendedTest {
     }
 
     @Test
-    fun `SdkError NetworkError carries status code and the bare server message`() {
-        val error = SdkError.NetworkError(statusCode = 422, message = "validation failed")
+    fun `SdkError ApiError carries status code and the bare server message`() {
+        val error = SdkError.ApiError(statusCode = 422, message = "validation failed")
         assertEquals(422, error.statusCode)
         assertEquals("validation failed", error.message)
     }

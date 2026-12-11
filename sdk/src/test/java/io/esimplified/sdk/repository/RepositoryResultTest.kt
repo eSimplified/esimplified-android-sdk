@@ -30,7 +30,7 @@ class RepositoryResultTest {
 
     @Test
     fun `a failure marks the result as failed`() {
-        val failure = SdkError.NetworkError(statusCode = 500, message = "server exploded")
+        val failure = SdkError.ApiError(statusCode = 500, message = "server exploded")
         val result = RepositoryResult(value = "cached", isStale = true, failure = failure)
 
         assertTrue(result.didFail)
@@ -58,7 +58,7 @@ class RepositoryResultTest {
     fun `SdkError reports offline only for no internet connection`() {
         assertTrue(SdkError.NoInternetConnection().isOffline)
         assertFalse(SdkError.AuthenticationRequired().isOffline)
-        assertFalse(SdkError.NetworkError(statusCode = 404, message = "missing").isOffline)
+        assertFalse(SdkError.ApiError(statusCode = 404, message = "missing").isOffline)
         assertFalse(SdkError.Unknown(IllegalStateException("boom")).isOffline)
     }
 

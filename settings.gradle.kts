@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "esimplified-android-sdk"
 include(":sdk")
+include(":sdk-koin")
