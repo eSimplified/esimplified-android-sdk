@@ -80,7 +80,7 @@ internal class DefaultSessionManager(
     override fun save(auth: Auth) {
         when (auth) {
             is Auth.Authenticated -> {
-                mapOf(
+                val entries = mapOf(
                     KEY_USER_ID to auth.user.id,
                     KEY_USER_EMAIL to auth.user.email,
                     KEY_USER_FIRST_NAME to auth.user.firstName,
@@ -95,8 +95,13 @@ internal class DefaultSessionManager(
                     KEY_ACCESS_TOKEN to auth.accessToken,
                     KEY_REFRESH_TOKEN to auth.refreshToken,
                     KEY_ACCESS_TOKEN_EXPIRE to auth.expires.toString()
-                ).forEach { entry ->
-                    storage.secureSave(entry.value.orEmpty(), entry.key)
+                ).mapValues { it.value.orEmpty() }
+                if (storage is AllOrNothingSecureStorage) {
+                    if (!storage.secureSaveAll(entries)) {
+                        SdkLog.e("The session could not be stored; the previous stored session is kept")
+                    }
+                } else {
+                    entries.forEach { entry -> storage.secureSave(entry.value, entry.key) }
                 }
             }
 

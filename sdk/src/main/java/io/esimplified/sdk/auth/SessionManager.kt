@@ -10,3 +10,6 @@ interface SessionManager {
         save(Auth.Unauthenticated)
     }
 }
+
+internal fun SessionManager.cacheOwner(): String? =
+    runCatching { (getAuthState() as? Auth.Authenticated)?.user?.id }.getOrNull()

@@ -4,7 +4,13 @@ import io.esimplified.sdk.SdkConfig
 import io.esimplified.sdk.auth.Auth
 import io.esimplified.sdk.auth.SessionManager
 import io.esimplified.sdk.auth.TokenRefresher
+import io.esimplified.sdk.auth.RefreshedTokens
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import io.esimplified.sdk.model.GetTokenResponse
 import kotlinx.serialization.json.Json
@@ -15,20 +21,33 @@ import okhttp3.Response
 import io.esimplified.sdk.SdkLog
 import io.esimplified.sdk.redactedPath
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.time.LocalDateTime
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 internal class SdkAuthInterceptor(
     private val sessionManager: SessionManager,
     private val config: SdkConfig,
     private val tokenRefresher: TokenRefresher? = null,
+    private val hookTimeout: Duration = HOOK_TIMEOUT,
 ) : Interceptor {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val refreshLock = Any()
+    private val hookScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile private var issuedToken: IssuedToken? = null
+    @Volatile private var lastRefreshFailure: RefreshFailure? = null
+
+    private class IssuedToken(val accessToken: String, val lifetimeSeconds: Long)
+
+    private class RefreshFailure(val accessToken: String, val at: Long, val cause: IOException)
 
     private sealed interface RefreshOutcome {
         data object Success : RefreshOutcome
         data object AuthRejected : RefreshOutcome
+        data object SessionEnded : RefreshOutcome
         data class Retryable(val cause: IOException) : RefreshOutcome
     }
 
@@ -47,21 +66,14 @@ internal class SdkAuthInterceptor(
                 " | authState: ${authState::class.simpleName}"
         )
 
-        // Proactive token refresh — if token expires within 5 minutes, refresh before sending
-        if (authState is Auth.Authenticated && authState.isExpired && !isAuthTokenEndpoint) {
+        val initial = authState
+        if (initial is Auth.Authenticated && !isAuthTokenEndpoint && isDueForRenewal(initial)) {
             SdkLog.d("Token near expiry — proactive refresh")
-            synchronized(refreshLock) {
-                authState = sessionManager.getAuthState()
-                if (authState is Auth.Authenticated && (authState as Auth.Authenticated).isExpired) {
-                    authState = when (val outcome = attemptTokenRefresh(chain, authState as Auth.Authenticated)) {
-                        is RefreshOutcome.Success -> sessionManager.getAuthState()
-                        is RefreshOutcome.Retryable -> throw outcome.cause
-                        RefreshOutcome.AuthRejected -> {
-                            sessionManager.onAuthenticationFailed()
-                            throw SdkError.AuthenticationRequired()
-                        }
-                    }
-                }
+            val waitingSince = System.nanoTime()
+            authState = synchronized(refreshLock) {
+                val current = sessionManager.getAuthState() as? Auth.Authenticated
+                    ?: throw SdkError.AuthenticationRequired()
+                if (isDueForRenewal(current)) renew(chain, current, waitingSince) else current
             }
         }
 
@@ -110,43 +122,61 @@ internal class SdkAuthInterceptor(
             return response
         }
 
-        if ((response.code == 401 || response.code == 403) && authState is Auth.Authenticated && !isAuthTokenEndpoint) {
+        val sent = authState
+        if ((response.code == 401 || response.code == 403) && sent is Auth.Authenticated && !isAuthTokenEndpoint) {
             SdkLog.w("Got ${response.code} -> attempting reactive token refresh")
             response.close()
 
-            val originalAccessToken = (authState as Auth.Authenticated).accessToken
-
-            synchronized(refreshLock) {
-                val currentAuthState = sessionManager.getAuthState()
-                if (currentAuthState is Auth.Authenticated && currentAuthState.accessToken != originalAccessToken && currentAuthState.accessToken.isNotEmpty()) {
+            val waitingSince = System.nanoTime()
+            val renewed = synchronized(refreshLock) {
+                val current = sessionManager.getAuthState() as? Auth.Authenticated
+                    ?: throw SdkError.AuthenticationRequired()
+                if (current.accessToken != sent.accessToken && current.accessToken.isNotEmpty()) {
                     SdkLog.d("Token already refreshed by another thread")
-                    return chain.proceed(rebuildRequest(originalRequest, currentAuthState))
-                }
-
-                val refreshFrom = currentAuthState as? Auth.Authenticated ?: (authState as Auth.Authenticated)
-                when (val outcome = attemptTokenRefresh(chain, refreshFrom)) {
-                    is RefreshOutcome.Success -> {
-                        val newAuthState = sessionManager.getAuthState()
-                        if (newAuthState is Auth.Authenticated) {
-                            return chain.proceed(rebuildRequest(originalRequest, newAuthState))
-                        }
-                        sessionManager.onAuthenticationFailed()
-                        throw SdkError.AuthenticationRequired()
-                    }
-                    is RefreshOutcome.Retryable -> throw outcome.cause
-                    RefreshOutcome.AuthRejected -> {
-                        sessionManager.onAuthenticationFailed()
-                        throw SdkError.AuthenticationRequired()
-                    }
+                    current
+                } else {
+                    renew(chain, current, waitingSince)
                 }
             }
+            return chain.proceed(rebuildRequest(originalRequest, renewed))
         }
 
         return response
     }
 
+    private fun isDueForRenewal(auth: Auth.Authenticated): Boolean {
+        val lifetime = issuedToken?.takeIf { it.accessToken == auth.accessToken }?.lifetimeSeconds
+            ?: return auth.isExpired
+        val window = minOf(EARLY_RENEWAL_SECONDS, lifetime / EARLY_RENEWAL_LIFETIME_DIVISOR)
+        return LocalDateTime.now().plusSeconds(window).isAfter(auth.expires)
+    }
+
+    private fun renew(chain: Interceptor.Chain, from: Auth.Authenticated, waitingSince: Long): Auth.Authenticated {
+        lastRefreshFailure
+            ?.takeIf { it.accessToken == from.accessToken && it.at - waitingSince >= 0 }
+            ?.let { throw it.cause }
+        return when (val outcome = attemptTokenRefresh(chain, from)) {
+            RefreshOutcome.Success -> sessionManager.getAuthState() as? Auth.Authenticated ?: endSession()
+            is RefreshOutcome.Retryable -> {
+                lastRefreshFailure = RefreshFailure(from.accessToken, System.nanoTime(), outcome.cause)
+                throw outcome.cause
+            }
+            RefreshOutcome.SessionEnded -> throw SdkError.AuthenticationRequired()
+            RefreshOutcome.AuthRejected -> endSession()
+        }
+    }
+
+    private fun endSession(): Nothing {
+        try {
+            sessionManager.onAuthenticationFailed()
+        } catch (failure: Throwable) {
+            SdkLog.e("onAuthenticationFailed threw", failure)
+        }
+        throw SdkError.AuthenticationRequired()
+    }
+
     private fun attemptTokenRefresh(chain: Interceptor.Chain, authState: Auth.Authenticated): RefreshOutcome {
-        tokenRefresher?.let { return refreshWithHook(it, authState) }
+        tokenRefresher?.let { return refreshWithHook(it) }
         if (authState.refreshToken.isEmpty()) {
             SdkLog.e("No refresh token to refresh with — ending the session")
             return RefreshOutcome.AuthRejected
@@ -154,25 +184,28 @@ internal class SdkAuthInterceptor(
 
         val refreshResponse = try {
             chain.proceed(createRefreshRequest(authState))
-        } catch (networkError: IOException) {
-            SdkLog.e("Refresh network error", networkError)
-            return RefreshOutcome.Retryable(networkError)
+        } catch (failure: Throwable) {
+            SdkLog.e("Refresh network error", failure)
+            return RefreshOutcome.Retryable(failure.asIoFailure("Token refresh could not be sent"))
         }
 
         return try {
             SdkLog.d("Refresh response: ${refreshResponse.code}")
             if (refreshResponse.isSuccessful) {
                 val tokens = parseTokenResponse(refreshResponse)
-                val base = (sessionManager.getAuthState() as? Auth.Authenticated)
-                    ?.takeIf { it.refreshToken == authState.refreshToken }
-                    ?: authState
+                val current = sessionManager.getAuthState() as? Auth.Authenticated
+                    ?: return RefreshOutcome.SessionEnded
+                val base = current.takeIf { it.refreshToken == authState.refreshToken } ?: authState
+                val accessToken = tokens.accessToken ?: ""
+                val lifetime = tokens.expiresIn.toLong().coerceIn(0L, MAX_LIFETIME_SECONDS)
                 sessionManager.save(
                     base.copy(
-                        expires = calculateExpiration(tokens.expiresIn),
-                        accessToken = tokens.accessToken ?: "",
+                        expires = LocalDateTime.now().plusSeconds(lifetime),
+                        accessToken = accessToken,
                         refreshToken = tokens.refreshToken?.takeIf { it.isNotEmpty() } ?: authState.refreshToken
                     )
                 )
+                issuedToken = IssuedToken(accessToken, lifetime)
                 RefreshOutcome.Success
             } else if (refreshResponse.code in AUTH_REJECTING_CODES) {
                 SdkLog.e("Refresh rejected with ${refreshResponse.code} — ending the session")
@@ -186,20 +219,26 @@ internal class SdkAuthInterceptor(
                     SdkError.ApiError(refreshResponse.code, message, ApiErrorMessage.code(body))
                 )
             }
-        } catch (parseError: IOException) {
-            SdkLog.e("Refresh response parse error", parseError)
-            RefreshOutcome.Retryable(parseError)
+        } catch (failure: Throwable) {
+            SdkLog.e("Refresh response could not be used", failure)
+            RefreshOutcome.Retryable(failure.asIoFailure("Token refresh could not be completed"))
         } finally {
             refreshResponse.close()
         }
     }
 
-    private fun refreshWithHook(refresher: TokenRefresher, authState: Auth.Authenticated): RefreshOutcome {
+    private fun refreshWithHook(refresher: TokenRefresher): RefreshOutcome {
         val tokens = try {
-            runBlocking { refresher.refreshTokens() }
+            runHook(refresher) ?: run {
+                SdkLog.e("Token hook did not return within $hookTimeout — keeping the session")
+                return RefreshOutcome.Retryable(InterruptedIOException("Token hook did not return within $hookTimeout"))
+            }
         } catch (cancelled: CancellationException) {
-            throw IOException("Token hook was cancelled", cancelled)
-        } catch (failure: Exception) {
+            return RefreshOutcome.Retryable(IOException("Token hook was cancelled", cancelled))
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return RefreshOutcome.Retryable(InterruptedIOException("Interrupted while waiting for the token hook"))
+        } catch (failure: Throwable) {
             SdkLog.e("Token hook failed — ending the session", failure)
             return RefreshOutcome.AuthRejected
         }
@@ -207,16 +246,35 @@ internal class SdkAuthInterceptor(
             SdkLog.e("Token hook returned an empty access token — ending the session")
             return RefreshOutcome.AuthRejected
         }
-        val base = (sessionManager.getAuthState() as? Auth.Authenticated) ?: authState
-        sessionManager.save(
-            base.copy(
-                expires = LocalDateTime.now().plusSeconds(tokens.expiresInSeconds),
-                accessToken = tokens.accessToken,
-                refreshToken = tokens.refreshToken,
+        return try {
+            val base = sessionManager.getAuthState() as? Auth.Authenticated ?: return RefreshOutcome.SessionEnded
+            val lifetime = tokens.expiresInSeconds.coerceIn(0L, MAX_LIFETIME_SECONDS)
+            sessionManager.save(
+                base.copy(
+                    expires = LocalDateTime.now().plusSeconds(lifetime),
+                    accessToken = tokens.accessToken,
+                    refreshToken = tokens.refreshToken,
+                )
             )
-        )
-        return RefreshOutcome.Success
+            issuedToken = IssuedToken(tokens.accessToken, lifetime)
+            RefreshOutcome.Success
+        } catch (failure: Throwable) {
+            SdkLog.e("The token hook's tokens could not be saved", failure)
+            RefreshOutcome.Retryable(failure.asIoFailure("The renewed session could not be saved"))
+        }
     }
+
+    private fun runHook(refresher: TokenRefresher): RefreshedTokens? {
+        val pending = hookScope.async { refresher.refreshTokens() }
+        return try {
+            runBlocking { withTimeoutOrNull(hookTimeout) { pending.await() } }
+        } finally {
+            pending.cancel()
+        }
+    }
+
+    private fun Throwable.asIoFailure(message: String): IOException =
+        this as? IOException ?: IOException(message, this)
 
     private fun rebuildRequest(originalRequest: Request, authState: Auth.Authenticated): Request {
         val newBuilder = originalRequest.newBuilder()
@@ -278,10 +336,6 @@ internal class SdkAuthInterceptor(
         }
     }
 
-    private fun calculateExpiration(expiresIn: Int): LocalDateTime {
-        return LocalDateTime.now().plusSeconds(expiresIn.toLong())
-    }
-
     private fun readBody(response: Response): String? =
         runCatching { response.body?.string() }.getOrNull()
 
@@ -293,6 +347,10 @@ internal class SdkAuthInterceptor(
     private companion object {
         val AUTH_REJECTING_CODES = setOf(400, 401, 403)
         const val PEEK_BODY_LIMIT = 64L * 1024L
+        val HOOK_TIMEOUT: Duration = 30.seconds
+        const val EARLY_RENEWAL_SECONDS = 300L
+        const val EARLY_RENEWAL_LIFETIME_DIVISOR = 5L
+        const val MAX_LIFETIME_SECONDS = 10L * 365L * 24L * 60L * 60L
     }
 }
 

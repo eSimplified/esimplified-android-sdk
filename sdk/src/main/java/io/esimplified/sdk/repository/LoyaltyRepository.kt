@@ -23,7 +23,7 @@ interface LoyaltyRepository {
         forceRefresh: Boolean = true,
         cacheTTL: Duration = KREDS_BALANCE_TTL,
     ): RepositoryResult<KredsLoyaltyBalanceResponse?> =
-        RepositoryResult(getLoyaltyBalance(forceRefresh, cacheTTL))
+        nullableResultOf { getLoyaltyBalance(forceRefresh, cacheTTL) }
     // endregion
 
     suspend fun getKredsQuote(packageTypeId: Int, loyaltyPointsAmount: Double): KredsQuoteResponse

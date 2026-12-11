@@ -44,10 +44,11 @@ internal class AuthRepositoryImpl(
         private const val LOGIN_FAILED_MESSAGE = "Login failed"
         private const val GOOGLE_SIGN_IN_FAILED_MESSAGE = "Google sign-in failed"
         private const val EMAIL_VERIFICATION_FAILED_MESSAGE = "Email verification failed"
+        private val SESSION_ENDING_CODES = setOf(400, 401, 403)
     }
 
     // region Authentication
-    override suspend fun login(email: String, password: String): GetTokenResponse {
+    override suspend fun login(email: String, password: String): GetTokenResponse = apiRead {
         SdkLog.d("Login attempt")
         val response = apiService.getAuthToken(
             grantType = "password",
@@ -88,10 +89,10 @@ internal class AuthRepositoryImpl(
         sessionManager.save(auth)
 
         SdkLog.d("Login successful")
-        return body
+        body
     }
 
-    override suspend fun loginWithRefreshToken(refreshToken: String): Customer {
+    override suspend fun loginWithRefreshToken(refreshToken: String): Customer = apiRead {
         SdkLog.d("Refreshing token")
         val response = apiService.getAuthToken(
             grantType = "refresh_token",
@@ -101,30 +102,23 @@ internal class AuthRepositoryImpl(
         SdkLog.d("Refresh response code: ${response.code()}")
 
         if (!response.isSuccessful) {
-            val errorBody = response.errorBody()?.string().orEmpty()
             SdkLog.e("Token refresh failed [${response.code()}]")
-            sessionManager.onAuthenticationFailed()
-            throw SdkError.AuthenticationRequired()
+            if (response.code() in SESSION_ENDING_CODES) endSession()
+            val errorBody = ApiErrorMessage.body(response.errorBody())
+            throw apiRejection(
+                ApiErrorMessage.parseOrNull(errorBody),
+                response.message(),
+                response.code(),
+                apiCode = ApiErrorMessage.code(errorBody),
+            )
         }
 
-        val body = response.body() ?: run {
-            sessionManager.onAuthenticationFailed()
-            throw SdkError.AuthenticationRequired()
-        }
+        val body = response.body() ?: endSession()
 
-        if (!body.error.isNullOrEmpty() || !body.detail.isNullOrEmpty()) {
-            sessionManager.onAuthenticationFailed()
-            throw SdkError.AuthenticationRequired()
-        }
+        if (!body.error.isNullOrEmpty() || !body.detail.isNullOrEmpty()) endSession()
 
-        val user = body.user ?: run {
-            sessionManager.onAuthenticationFailed()
-            throw SdkError.AuthenticationRequired()
-        }
-        val accessToken = body.accessToken ?: run {
-            sessionManager.onAuthenticationFailed()
-            throw SdkError.AuthenticationRequired()
-        }
+        val user = body.user ?: endSession()
+        val accessToken = body.accessToken ?: endSession()
 
         val auth = Auth.Authenticated(
             user = user,
@@ -135,7 +129,13 @@ internal class AuthRepositoryImpl(
         sessionManager.save(auth)
 
         SdkLog.d("Token refresh successful")
-        return user
+        user
+    }
+
+    private fun endSession(): Nothing {
+        sessionManager.onAuthenticationFailed()
+        cache.clear()
+        throw SdkError.AuthenticationRequired()
     }
 
     override suspend fun signInWithGoogle(
@@ -146,7 +146,7 @@ internal class AuthRepositoryImpl(
         phoneNumber: String,
         providerAccountId: String,
         idToken: String
-    ): GetTokenResponse {
+    ): GetTokenResponse = apiRead {
         try {
             val response = apiService.getSignInWith(
                 email = email,
@@ -176,7 +176,7 @@ internal class AuthRepositoryImpl(
             )
             sessionManager.save(auth)
 
-            return response
+            response
         } catch (e: HttpException) {
             throw e.asApiError(GOOGLE_SIGN_IN_FAILED_MESSAGE)
         }
@@ -193,78 +193,61 @@ internal class AuthRepositoryImpl(
         marketingConsent: Boolean?,
         referredBy: String?,
         loyaltyElection: String?
-    ): ProfileResponse {
-        try {
-            val response = apiService.register(
-                CustomerDetails(
-                    email = email,
-                    password = password,
-                    firstName = firstName,
-                    lastName = lastName,
-                    fullName = "$firstName $lastName",
-                    phoneNumber = phoneNumber,
-                    marketingConsent = marketingConsent,
-                    referredBy = referredBy,
-                    loyaltyElection = loyaltyElection
-                )
+    ): ProfileResponse = apiRead {
+        val response = apiService.register(
+            CustomerDetails(
+                email = email,
+                password = password,
+                firstName = firstName,
+                lastName = lastName,
+                fullName = "$firstName $lastName",
+                phoneNumber = phoneNumber,
+                marketingConsent = marketingConsent,
+                referredBy = referredBy,
+                loyaltyElection = loyaltyElection
             )
+        )
 
-            if (!response.detail.isNullOrEmpty()) {
-                throw apiRejection(response.detail)
-            }
-
-            return response
-        } catch (e: HttpException) {
-            throw e.asApiError()
+        if (!response.detail.isNullOrEmpty()) {
+            throw apiRejection(response.detail)
         }
+
+        response
     }
     // endregion
 
     // region Password Management
-    override suspend fun forgotPassword(email: String): CustomerForgetPasswordResponse {
-        try {
-            return apiService.forgetPassword(CustomerForgetPassword(email = email))
-        } catch (e: HttpException) {
-            throw e.asApiError()
-        }
-    }
+    override suspend fun forgotPassword(email: String): CustomerForgetPasswordResponse =
+        apiRead { apiService.forgetPassword(CustomerForgetPassword(email = email)) }
 
     override suspend fun changePassword(
         currentPassword: String,
         newPassword: String
-    ): ChangePasswordResponse {
+    ): ChangePasswordResponse = apiRead {
         val auth = sessionManager.getAuthState()
         val userId = if (auth is Auth.Authenticated) auth.user.id else ""
 
-        try {
-            val response = apiService.changePassword(
-                CustomerChangePassword(id = userId, password = currentPassword, newPassword = newPassword)
-            )
-            if (!response.detail.isNullOrEmpty()) {
-                throw apiRejection(response.detail)
-            }
-            return response
-        } catch (e: HttpException) {
-            throw e.asApiError()
+        val response = apiService.changePassword(
+            CustomerChangePassword(id = userId, password = currentPassword, newPassword = newPassword)
+        )
+        if (!response.detail.isNullOrEmpty()) {
+            throw apiRejection(response.detail)
         }
+        response
     }
 
     override suspend fun resetPassword(
         email: String,
         token: String,
         newPassword: String
-    ): ChangePasswordResponse {
-        try {
-            val response = apiService.changePassword(
-                CustomerChangePassword(email = email, token = token, newPassword = newPassword)
-            )
-            if (!response.detail.isNullOrEmpty()) {
-                throw apiRejection(response.detail)
-            }
-            return response
-        } catch (e: HttpException) {
-            throw e.asApiError()
+    ): ChangePasswordResponse = apiRead {
+        val response = apiService.changePassword(
+            CustomerChangePassword(email = email, token = token, newPassword = newPassword)
+        )
+        if (!response.detail.isNullOrEmpty()) {
+            throw apiRejection(response.detail)
         }
+        response
     }
     // endregion
 
@@ -274,7 +257,7 @@ internal class AuthRepositoryImpl(
         token: String?,
         orderUUID: String?,
         code: String?,
-    ): VerifyEmailResponse {
+    ): VerifyEmailResponse = apiRead {
         try {
             val response = apiService.verifyEmail(
                 VerifyEmailRequest(email = email, token = token, orderUUID = orderUUID, code = code)
@@ -282,7 +265,7 @@ internal class AuthRepositoryImpl(
             if (!response.isVerified) {
                 throw apiRejection(response.detail, EMAIL_VERIFICATION_FAILED_MESSAGE)
             }
-            return response
+            response
         } catch (e: HttpException) {
             throw e.asApiError(EMAIL_VERIFICATION_FAILED_MESSAGE)
         }
@@ -291,14 +274,17 @@ internal class AuthRepositoryImpl(
 
     // region Profile
     override suspend fun deleteProfile(): io.esimplified.sdk.model.DeleteProfileResponse =
-        apiRead { apiService.deleteProfile() }
+        apiRead { apiService.deleteProfile() }.also { cache.clear() }
     // endregion
 
 
     // region Session
     override suspend fun logout() {
-        sessionManager.save(Auth.Unauthenticated)
-        cache.clear()
+        try {
+            apiRead { sessionManager.save(Auth.Unauthenticated) }
+        } finally {
+            cache.clear()
+        }
         SdkLog.d("Logged out and cleared all cached responses")
     }
     // endregion

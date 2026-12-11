@@ -22,6 +22,7 @@ import io.esimplified.sdk.repository.ThemeRepository
 import io.esimplified.sdk.repository.UserRepository
 import io.esimplified.sdk.repository.VisaRewardsRepository
 import io.esimplified.sdk.repository.VouchersRepository
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Test
 import org.koin.dsl.koinApplication
@@ -72,6 +73,25 @@ class EsimplifiedSdkKoinTest {
         assertSame(EsimplifiedSdk.marketingRepository, koin.get<MarketingRepository>())
         assertSame(EsimplifiedSdk.localizationRepository, koin.get<LocalizationRepository>())
         assertSame(EsimplifiedSdk.storeReviewRepository, koin.get<StoreReviewRepository>())
+    }
+
+    @Test
+    fun `the module follows the SDK when it is initialized again`() {
+        val config = SdkConfig(
+            environment = SdkEnvironment.PRODUCTION,
+            clientName = "test",
+            clientId = "test-client",
+            clientSecret = "test-secret",
+        )
+        EsimplifiedSdk.initialize(testContext(), config, storageProvider = MemoryStorage())
+        val koin = koinApplication { modules(EsimplifiedSdk.koinModule()) }.koin
+        val first = koin.get<EsimRepository>()
+
+        EsimplifiedSdk.initialize(testContext(), config, storageProvider = MemoryStorage())
+
+        assertNotSame(first, koin.get<EsimRepository>())
+        assertSame(EsimplifiedSdk.esimRepository, koin.get<EsimRepository>())
+        assertSame(EsimplifiedSdk.authRepository, koin.get<AuthRepository>())
     }
 
     private fun testContext(): Context {

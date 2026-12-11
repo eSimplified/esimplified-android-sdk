@@ -4,7 +4,6 @@ import kotlinx.coroutines.CancellationException
 import io.esimplified.sdk.SdkLog
 import io.esimplified.sdk.auth.Auth
 import io.esimplified.sdk.network.SdkError
-import io.esimplified.sdk.auth.SecureStorageProvider
 import io.esimplified.sdk.auth.SessionManager
 import io.esimplified.sdk.model.Customer
 import io.esimplified.sdk.model.CustomerDetails
@@ -22,22 +21,20 @@ import retrofit2.HttpException
 internal class UserRepositoryImpl(
     private val apiService: ApiService,
     private val sessionManager: SessionManager,
-    private val storage: SecureStorageProvider,
 ) : UserRepository {
 
     private companion object {
-        const val KEY_USER_EMAIL = "email"
         const val UPDATE_FAILED_MESSAGE = "Update failed"
     }
 
     // region Profile
-    override suspend fun fetchProfile(): Customer {
+    override suspend fun fetchProfile(): Customer = apiRead {
         if (sessionManager.getAuthState() !is Auth.Authenticated) {
             throw SdkError.AuthenticationRequired()
         }
         val user = mergedWithSessionUser(withLoyaltyProvider(apiService.getUser()))
         saveUserOnCurrentSession(user)
-        return user
+        user
     }
 
     private fun mergedWithSessionUser(user: Customer): Customer {
@@ -86,7 +83,7 @@ internal class UserRepositoryImpl(
     override suspend fun updatePreferences(
         preferredLanguage: String?,
         preferredCurrency: String?
-    ): Customer {
+    ): Customer = apiRead {
         val response = apiService.updatePreferences(
             UpdateCustomerPreferencesRequest(
                 preferredLanguage = preferredLanguage,
@@ -101,7 +98,7 @@ internal class UserRepositoryImpl(
                 preferredCurrency = preferredCurrency ?: refreshed.preferredCurrency
             )
             saveUserOnCurrentSession(reconciled)
-            return reconciled
+            return@apiRead reconciled
         }
 
         val snapshot = sessionManager.getAuthState()
@@ -116,7 +113,7 @@ internal class UserRepositoryImpl(
             )
         }
 
-        return response
+        response
     }
 
     override suspend fun updateProfile(
@@ -125,9 +122,9 @@ internal class UserRepositoryImpl(
         phoneNumber: String?,
         email: String?,
         password: String?,
-    ): ProfileResponse {
+    ): ProfileResponse = apiRead {
         try {
-            val userEmail = storage.secureLoad(KEY_USER_EMAIL, "")
+            val userEmail = (sessionManager.getAuthState() as? Auth.Authenticated)?.user?.email.orEmpty()
             val fullName = listOfNotNull(firstName, lastName)
                 .joinToString(" ")
                 .takeIf { it.isNotEmpty() }
@@ -161,7 +158,7 @@ internal class UserRepositoryImpl(
                         phoneNumber = phoneNumber.orNullIfBlank() ?: refreshed.phoneNumber,
                     )
                 )
-                return response
+                return@apiRead response
             }
 
             val snapshot = sessionManager.getAuthState()
@@ -179,7 +176,7 @@ internal class UserRepositoryImpl(
                 )
             }
 
-            return response
+            response
         } catch (e: HttpException) {
             throw e.asApiError(UPDATE_FAILED_MESSAGE)
         }

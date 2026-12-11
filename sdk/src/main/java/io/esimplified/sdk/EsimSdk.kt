@@ -7,6 +7,7 @@ import io.esimplified.sdk.auth.DefaultSessionManager
 import io.esimplified.sdk.auth.SecureStorageProvider
 import io.esimplified.sdk.auth.SessionManager
 import io.esimplified.sdk.auth.TokenRefresher
+import io.esimplified.sdk.auth.cacheOwner
 import io.esimplified.sdk.di.SdkGraph
 import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.AuthRepository
@@ -95,7 +96,8 @@ object EsimplifiedSdk {
             _tokenRefresher = tokenRefresher
             SdkLog.delegate = config.logger
             SdkLog.isEnabled = config.enableLogging || context.applicationContext.isDebuggable()
-            _cache = SdkCache(isEnabled = config.enableCaching)
+            val activeSessionManager = _sessionManager!!
+            _cache = SdkCache(isEnabled = config.enableCaching, owner = { activeSessionManager.cacheOwner() })
             _graph = null
         }
     }

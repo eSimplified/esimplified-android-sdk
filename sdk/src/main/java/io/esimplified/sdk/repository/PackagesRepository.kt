@@ -37,7 +37,7 @@ interface PackagesRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = PACKAGES_TTL,
     ): RepositoryResult<List<PackagePlan>> =
-        RepositoryResult(getTopUpPackages(iccid, forceRefresh, cacheTTL))
+        listResultOf { getTopUpPackages(iccid, forceRefresh, cacheTTL) }
 
     suspend fun getPackagesPageResult(
         destination: Destination,
@@ -45,14 +45,14 @@ interface PackagesRepository {
         cacheTTL: Duration = PACKAGES_TTL,
         promoCode: String? = null,
     ): RepositoryResult<PackagesPage> =
-        RepositoryResult(getPackagesPage(destination, forceRefresh, cacheTTL, promoCode))
+        resultOf(PackagesPage()) { getPackagesPage(destination, forceRefresh, cacheTTL, promoCode) }
 
     suspend fun checkStockResult(
         packageTypeId: Int,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = PACKAGES_TTL,
     ): RepositoryResult<CheckStockResponse?> =
-        RepositoryResult(checkStock(packageTypeId, forceRefresh, cacheTTL))
+        nullableResultOf { checkStock(packageTypeId, forceRefresh, cacheTTL) }
     // endregion
 
     // region Cache

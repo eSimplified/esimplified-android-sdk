@@ -27,14 +27,14 @@ interface ThemeRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = THEME_TTL,
     ): RepositoryResult<ThemePage?> =
-        RepositoryResult(fetchPageTheme(page, forceRefresh, cacheTTL))
+        nullableResultOf { fetchPageTheme(page, forceRefresh, cacheTTL) }
 
     suspend fun fetchDestinationThemeResult(
         countryCode: String,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = THEME_TTL,
     ): RepositoryResult<ThemeDestination?> =
-        RepositoryResult(fetchDestinationTheme(countryCode, forceRefresh, cacheTTL))
+        nullableResultOf { fetchDestinationTheme(countryCode, forceRefresh, cacheTTL) }
     // endregion
 
     // region Cache

@@ -1,7 +1,5 @@
 package io.esimplified.sdk.repository.impl
 
-import io.esimplified.sdk.repository.asApiError
-
 import io.esimplified.sdk.repository.LoyaltyRepository
 
 import io.esimplified.sdk.model.KredsQuoteRequest
@@ -20,7 +18,6 @@ import io.esimplified.sdk.repository.apiRead
 import io.esimplified.sdk.repository.cachedResult
 import io.esimplified.sdk.repository.valueOrThrow
 import kotlin.time.Duration
-import retrofit2.HttpException
 
 internal class LoyaltyRepositoryImpl(
     private val apiService: ApiService,
@@ -45,42 +42,27 @@ internal class LoyaltyRepositoryImpl(
         apiRead { apiService.sendKredsQuote(KredsQuoteRequest(packageTypeId, loyaltyPointsAmount)) }
     // endregion
 
-    override suspend fun getMokafaaQuote(packageTypeId: Int, loyaltyPointsToUse: Int): KredsQuoteResponse {
-        try {
-            return apiService.sendKredsQuote(
+    override suspend fun getMokafaaQuote(packageTypeId: Int, loyaltyPointsToUse: Int): KredsQuoteResponse =
+        apiRead {
+            apiService.sendKredsQuote(
                 KredsQuoteRequest(
                     packageTypeId = packageTypeId,
                     loyaltyProvider = LoyaltyProvider.MOKAFAA,
                     loyaltyPointsToUse = loyaltyPointsToUse,
                 )
             )
-        } catch (e: HttpException) {
-            throw e.asApiError()
         }
-    }
 
-    override suspend fun initiateMokafaaOtp(purpose: MokafaaOtpPurpose, platform: String): MokafaaOtpInitiateResponse {
-        try {
-            return apiService.initiateMokafaaOtp(MokafaaOtpInitiateRequest(purpose.value, platform))
-        } catch (e: HttpException) {
-            throw e.asApiError()
-        }
-    }
+    override suspend fun initiateMokafaaOtp(purpose: MokafaaOtpPurpose, platform: String): MokafaaOtpInitiateResponse =
+        apiRead { apiService.initiateMokafaaOtp(MokafaaOtpInitiateRequest(purpose.value, platform)) }
 
     override suspend fun validateMokafaaOtp(
         sessionId: String,
         otp: String,
         points: Int?,
         packageTypeId: Int?,
-    ): MokafaaOtpValidateResponse {
-        try {
-            return apiService.validateMokafaaOtp(
-                MokafaaOtpValidateRequest(sessionId, otp, points, packageTypeId)
-            )
-        } catch (e: HttpException) {
-            throw e.asApiError()
-        }
-    }
+    ): MokafaaOtpValidateResponse =
+        apiRead { apiService.validateMokafaaOtp(MokafaaOtpValidateRequest(sessionId, otp, points, packageTypeId)) }
 
     // region Cache
     override suspend fun invalidateCache() {

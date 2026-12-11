@@ -5,7 +5,7 @@ This guide lists every breaking change in 5.0.0. The compiler catches most of th
 - the one-time sign-out from the storage change (section 3)
 - plain reads that now throw instead of returning `null` or empty (section 8)
 - `trackOrder` now throws (section 9)
-- plain reads now throw `SdkError.Unknown` where 4.x threw the original exception (section 4)
+- every repository method now throws only `SdkError` where 4.x let other exceptions through, and `loginWithRefreshToken` keeps the session on a server or network failure (section 4)
 - payment, Mokafaa and refresh-token failures are now `SdkError`, so code that treats `SdkError` differently from other exceptions sees them on the `SdkError` side (section 4)
 
 The full reference is [SDK_API_REFERENCE.md](SDK_API_REFERENCE.md).
@@ -74,7 +74,7 @@ The default `SecureStorageProvider` used AndroidX `EncryptedSharedPreferences`. 
 
 - If your app relies on the default storage, every signed-in customer is signed out once after the update. Show your sign-in screen as usual.
 - If you pass your own `storageProvider`, nothing changes.
-- If the Keystore cannot be opened even after a wipe and one retry, `initialize` throws `SecureStorageInitException`, as before.
+- If the Keystore cannot be opened even after a wipe and one retry, `initialize` throws `SecureStorageInitException`, as before. The SDK is then not initialized: catch it and call `initialize` again with your own `storageProvider`.
 
 ## 4. Errors
 
@@ -110,7 +110,9 @@ try {
 
 **Not caught by the compiler.** `PaymentApiException`, `LoyaltyApiException` and `InvalidRefreshTokenException` were not `SdkError` in 4.x. Their replacements are. If your app shows `SdkError.message` to the customer but shows its own text for any other exception, these failures now show the SDK's message instead of your text. For a rejected refresh token that message is "Authentication required". Check each `catch` that branches on `is SdkError`.
 
-**Not caught by the compiler.** A plain read now only throws `SdkError`. In 4.x a plain read could throw the original exception when the failure was not an API or network error. In 5.0.0 that exception is wrapped in `SdkError.Unknown`, with the original as its `cause`. A `catch` for another exception type no longer sees it.
+**Not caught by the compiler.** Every repository method now only throws `SdkError`, writes included. In 4.x a plain read could throw the original exception when the failure was not an API or network error, and writes such as `login`, `register`, `updateProfile`, `getPaymentIntent` and the Mokafaa calls let `UnknownHostException`, `SocketTimeoutException`, `SerializationException` and Retrofit's `HttpException` through. In 5.0.0 no connection is `SdkError.NoInternetConnection`, a server error is `SdkError.ApiError`, an unreadable response is `SdkError.DecodingError`, and anything else is `SdkError.Unknown` with the original as its `cause`. A `catch` for one of the old types no longer sees it; `SdkError` is an `IOException`, so a `catch (e: IOException)` still does.
+
+`loginWithRefreshToken` ends the session only when the server rejects the token with HTTP 400, 401 or 403, and then throws `SdkError.AuthenticationRequired`. In 4.x any non-2xx answer ended it. A 500 or a dropped connection now keeps the session and throws `SdkError.ApiError` or `SdkError.NoInternetConnection`, so do not send the customer to sign-in for those.
 
 ## 5. Profile methods moved to `UserRepository`
 
@@ -283,6 +285,7 @@ This only matters for your own implementations and test fakes.
 - `fetchTerms`, `fetchPrivacy`, `fetchFaqs`, `fetchLocalization` and `fetchPromos` no longer have default bodies. Implement them.
 - Add `OrdersRepository.getOrdersPage` and the four `UserRepository` methods.
 - Delete overrides of the methods removed in sections 5, 6 and 7, and update the signatures changed in sections 6, 10 and 11.
+- The `…Result` twins that keep a default body no longer throw when the plain read throws. They return the failure as `RepositoryResult.failure` with an empty list, `null` or `PackagesPage()` as the value.
 
 ## 13. New in 5.0.0
 

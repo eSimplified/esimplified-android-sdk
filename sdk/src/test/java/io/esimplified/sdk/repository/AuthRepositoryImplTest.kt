@@ -69,7 +69,7 @@ class AuthRepositoryImplTest {
             .create()
 
         authRepository = AuthRepositoryImpl(apiService, sessionManager, fakeStorage, cache)
-        userRepository = UserRepositoryImpl(apiService, sessionManager, fakeStorage)
+        userRepository = UserRepositoryImpl(apiService, sessionManager)
     }
 
     @After

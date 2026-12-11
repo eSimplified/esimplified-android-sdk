@@ -26,13 +26,13 @@ interface CountryRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = COUNTRIES_TTL,
     ): RepositoryResult<List<Country>> =
-        RepositoryResult(getPopularCountries(forceRefresh, cacheTTL))
+        listResultOf { getPopularCountries(forceRefresh, cacheTTL) }
 
     suspend fun getCountriesResult(
         forceRefresh: Boolean = false,
         cacheTTL: Duration = COUNTRIES_TTL,
     ): RepositoryResult<List<Country>> =
-        RepositoryResult(getCountries(forceRefresh, cacheTTL))
+        listResultOf { getCountries(forceRefresh, cacheTTL) }
     // endregion
 
     // region Cache

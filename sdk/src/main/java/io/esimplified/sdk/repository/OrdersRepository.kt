@@ -43,20 +43,20 @@ interface OrdersRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = ORDERS_LIST_TTL,
     ): RepositoryResult<List<OrderHistoryItem>> =
-        RepositoryResult(
+        listResultOf {
             getOrderHistory(
                 withLoyaltyPoints = withLoyaltyPoints,
                 forceRefresh = forceRefresh,
                 cacheTTL = cacheTTL,
             )
-        )
+        }
 
     suspend fun getOrderDetailsResult(
         orderUuid: String,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = ORDER_DETAIL_TTL,
     ): RepositoryResult<OrderDetail?> =
-        RepositoryResult(getOrderDetails(orderUuid, forceRefresh, cacheTTL))
+        nullableResultOf { getOrderDetails(orderUuid, forceRefresh, cacheTTL) }
 
     suspend fun getOrdersPageResult(
         limit: Int = ORDERS_PAGE_LIMIT,

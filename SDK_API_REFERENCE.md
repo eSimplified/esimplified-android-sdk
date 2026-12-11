@@ -155,7 +155,7 @@ EsimplifiedSdk.initialize(
 | sessionManager | SessionManager | No | Custom session handler. Omit it and the SDK uses its own, backed by `storageProvider` |
 | tokenRefresher | TokenRefresher | No | Your own token renewal. Omit it and the SDK renews tokens with `POST auth/token/`. See [Renewing tokens through your own backend](#renewing-tokens-through-your-own-backend) |
 
-Call it once, in `Application.onCreate()`. With the default storage it throws `SecureStorageInitException` if the Keystore cannot be opened even after the SDK wipes its storage and retries once. Calling it again replaces the configuration and rebuilds the repositories.
+Call it once, in `Application.onCreate()`. With the default storage it throws `SecureStorageInitException` if the Keystore cannot be opened even after the SDK wipes its storage and retries once; the SDK is then not initialized, so call `initialize` again with your own `storageProvider`. Calling it again replaces the configuration and rebuilds the repositories.
 
 ### Repositories
 
@@ -279,7 +279,7 @@ startKoin {
 }
 ```
 
-The module holds the 18 repositories as `single` definitions, each one the same instance as the matching `EsimplifiedSdk.<name>Repository` property. It holds nothing else: no `OkHttpClient`, `Json` or `SessionManager`. Use `EsimplifiedSdk.sessionManager` for the session.
+The module holds the 18 repositories as `factory` definitions that read the matching `EsimplifiedSdk.<name>Repository` property, so each lookup returns the same instance as the property, also after `initialize` is called again. It holds nothing else: no `OkHttpClient`, `Json` or `SessionManager`. Use `EsimplifiedSdk.sessionManager` for the session.
 
 Repositories are then injected the ordinary way:
 
@@ -338,7 +338,7 @@ The active `SessionManager`, for reading auth state outside a repository.
 
 The SDK persists the session for you. `EsimplifiedSdk.initialize` takes two optional collaborators, and supplying neither is a valid choice:
 
-- **`SecureStorageProvider`** — where tokens are written. Omit it and the SDK uses its own storage backed by the Android Keystore: values are encrypted with AES-256-GCM and key names are hashed with HMAC-SHA256, both with keys held in the Keystore. Supply your own only if you already own a secure store. It never falls back to plaintext: if the Keystore cannot be opened, the SDK wipes its storage and tries once more, and if that also fails `initialize` throws `SecureStorageInitException`. The right response is to sign the customer out and ask them to authenticate again.
+- **`SecureStorageProvider`** — where tokens are written. Omit it and the SDK uses its own storage backed by the Android Keystore: values are encrypted with AES-256-GCM and key names are hashed with HMAC-SHA256, both with keys held in the Keystore. Supply your own only if you already own a secure store. It never falls back to plaintext: if the Keystore cannot be opened, the SDK wipes its storage and tries once more, and if that also fails `initialize` throws `SecureStorageInitException`. The SDK is then not initialized and there is no session to sign out of: catch the exception and call `initialize` again with your own `storageProvider`. The customer signs in again.
 - **`SessionManager`** — how auth state is decided and observed. Omit it and the SDK uses its own, which reads and writes through whichever `SecureStorageProvider` is in play. Supply your own when the session already lives in your app.
 
 ```kotlin
@@ -352,7 +352,7 @@ EsimplifiedSdk.initialize(
 
 Full method lists for both are in [Supporting types](#9b-supporting-types).
 
-Token refresh is automatic. An access token within five minutes of expiry is refreshed before the request goes out, and a 401, or a 403 with no `code` in the body, on an authenticated request triggers one refresh-and-retry. A 403 whose body carries a `code` is a server decision and is handed to the caller after a single request, with no refresh. Concurrent calls share a single refresh rather than racing it. A refresh the server rejects ends the session — `SessionManager.onAuthenticationFailed()` fires and the state becomes `Auth.Unauthenticated` — while a network failure during refresh does not.
+Token refresh is automatic. An access token within five minutes of expiry is refreshed before the request goes out — for a token the SDK issued through a renewal, within a fifth of its lifetime when that is shorter, so a 120-second token is renewed in its last 24 seconds rather than before every request — and a 401, or a 403 with no `code` in the body, on an authenticated request triggers one refresh-and-retry. A 403 whose body carries a `code` is a server decision and is handed to the caller after a single request, with no refresh. Concurrent calls share a single refresh rather than racing it, and when that refresh fails the calls that were waiting fail with it instead of refreshing again. A refresh the server rejects ends the session — `SessionManager.onAuthenticationFailed()` fires and the state becomes `Auth.Unauthenticated` — while a network failure during refresh does not.
 
 Read the current state anywhere with `EsimplifiedSdk.sessionManager`:
 
@@ -398,11 +398,27 @@ EsimplifiedSdk.initialize(
 
 When the hook is set:
 
-- Every renewal calls `refreshTokens()` instead of `POST auth/token/`: the one before a request when the token is within five minutes of expiry, and the one after a 401, or a 403 with no `code`.
-- The SDK saves the returned tokens through the `SessionManager`, with an expiry of now plus `expiresInSeconds`, and keeps the signed-in customer. It then sends the request with the new access token. A request that got a 401 or 403 is retried once.
-- If `refreshTokens()` throws, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` and the request fails with `SdkError.AuthenticationRequired`.
-- Requests that need a renewal at the same time share one `refreshTokens()` call.
-- The SDK calls the hook on the OkHttp thread that is sending the request and waits for it to return.
+- Every renewal calls `refreshTokens()` instead of `POST auth/token/`: the one before a request when the token is close to expiry, and the one after a 401, or a 403 with no `code`.
+- The SDK saves the returned tokens through the `SessionManager`, with an expiry of now plus `expiresInSeconds`, and keeps the signed-in customer. It then sends the request with the new access token. A request that got a 401 or 403 is retried once. `expiresInSeconds` must be the token's real lifetime: the SDK uses it to decide when to renew next. A value below zero is treated as zero, and the token is renewed before the next request.
+- If `refreshTokens()` throws, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` once and the request fails with `SdkError.AuthenticationRequired`.
+- Requests that need a renewal at the same time share one `refreshTokens()` call, whether it succeeds or fails. Requests that were waiting on a failed call fail with it; they do not call the hook again.
+- The hook runs on a background thread (`Dispatchers.IO`), never on the main thread. The OkHttp thread sending the request waits for it, and so does every other request that needs a renewal.
+- Do not call an `EsimplifiedSdk` repository from the hook. Such a call can need a renewal itself, and would then wait for the hook that is making it. Call your own backend with your own HTTP client.
+- The hook has 30 seconds. After that the request fails with `SdkError.Unknown`, the session is **kept**, and the next request tries again — the same as a dropped connection during the SDK's own refresh. A hook that blocks its thread without supporting cancellation keeps that thread until it returns.
+- The hook only renews a session; it cannot start one. After your backend signs the customer in, start the session yourself:
+
+```kotlin
+EsimplifiedSdk.sessionManager.save(
+    Auth.Authenticated(
+        user = Customer(id = customerId, email = email),
+        expires = LocalDateTime.now().plusSeconds(tokens.expiresIn),
+        accessToken = tokens.access,
+        refreshToken = tokens.refresh,
+    )
+)
+```
+
+  `user.id` must not be empty. The default `SessionManager` restores a session after a restart only when both the access token and `user.id` are stored, so a session saved with an empty id is signed out on the next launch. Call `userRepository.fetchProfile()` afterwards to fill in the rest of the profile.
 
 The hook is only used while a customer is signed in. Without a hook, renewal works exactly as described above.
 
@@ -565,6 +581,8 @@ authRepo.logout()
 
 `logout()` saves `Auth.Unauthenticated` and clears every cached response in one step, so there is nothing else to call. That second half matters: cached reads are keyed by endpoint, not by customer, so a sign-out that left them in place would leave one customer's eSIMs and orders readable by the next person to sign in on that device.
 
+The SDK applies the same rule to every other way a session can end or change. The cache is emptied when `sessionManager.getAuthState()` reports a different customer id than the one its entries were stored for, or no customer: after a rejected token renewal, a `TokenRefresher` that throws, a rejected `loginWithRefreshToken`, a successful `deleteProfile()`, a sign-in as someone else, or a change made by your own `SessionManager`.
+
 `EsimplifiedSdk.clearAllCaches()` does the cache half on its own, for when you want a clean slate without ending the session.
 
 ---
@@ -580,7 +598,7 @@ Every cached read comes in two forms. Both make the same request and share the s
 | `getX(...)`, the plain read | Returns the newest data. If the refresh fails and a cached copy exists, returns the cached copy. Throws an `SdkError` only when there is no data at all |
 | `getXResult(...)` | Never throws for a failed request. Returns `RepositoryResult<T>`: the `value`, `isStale` when the value came from an expired cache entry, and the `failure` that caused it |
 
-A plain read only ever throws an `SdkError`. A failure that is not already one is wrapped in `SdkError.Unknown`. A plain list read with no cached copy throws when the refresh fails; an empty list the server actually returned is returned as it is.
+A plain read only ever throws an `SdkError`. A failure that is not already one is wrapped in `SdkError.Unknown`. A plain list read with no cached copy throws when the refresh fails; an empty list the server actually returned is returned as it is, and a cached empty list is returned when the refresh fails, like any other cached copy.
 
 These plain reads return `null` or an empty value in 4.x and throw in 5.0.0 when there is no data: `fetchTerms`, `fetchPrivacy`, `fetchFaqs` (all three now return a non-null `ContentDocument`), `fetchLocalization`, `fetchPromos`, `fetchDestinationFaqs` and `getPackagesPage`. Their `…Result` twins still never throw.
 
@@ -640,9 +658,9 @@ A `403` whose body carries a `code` (for example `phone_verification_required` o
 | `SdkError.ApiError` | Any repository call the server rejects | `statusCode` is the HTTP status. `message` is the backend's text. `apiCode` is the body's `code`, when it has one |
 | `SdkError.ApiError` with the payment `type` as `apiCode` | `PaymentsRepository.getPaymentIntent`, and so `payWithStoredPaymentMethod` and `startSmartPayPayment` | Payment rejected. When the error body carries a `type`, `apiCode` is that `type` (for example `"VALIDATION_ERROR"` for a bad request) and `message` is the body's `message`, else its `detail` |
 | `SdkError.ApiError` | `LoyaltyRepository`'s Mokafaa methods | Backend error, `message` verbatim. Branch on `statusCode` (400 / 401 / 503) |
-| `SdkError.AuthenticationRequired` | `AuthRepository.loginWithRefreshToken`, when the token is rejected | The session has been cleared. Send the customer to sign-in |
+| `SdkError.AuthenticationRequired` | `AuthRepository.loginWithRefreshToken`, when the token is rejected with HTTP 400, 401 or 403 | The session has been cleared. Send the customer to sign-in. Any other failure keeps the session and is an `ApiError`, `NoInternetConnection`, `DecodingError` or `Unknown` |
 | `SdkError.AuthenticationRequired` | Any authenticated call whose token renewal is rejected, or whose [`TokenRefresher`](#renewing-tokens-through-your-own-backend) throws or returns an empty access token | `SessionManager.onAuthenticationFailed()` has run. Send the customer to sign-in |
-| `SecureStorageInitException(cause: Throwable)`, in `io.esimplified.sdk.auth` | `EsimplifiedSdk.initialize()`, with the default storage | The Android Keystore could not be opened, even after a wipe and one retry. The SDK refuses to fall back to plaintext — sign the customer out and re-prompt |
+| `SecureStorageInitException(cause: Throwable)`, in `io.esimplified.sdk.auth` | `EsimplifiedSdk.initialize()`, with the default storage | The Android Keystore could not be opened, even after a wipe and one retry. The SDK refuses to fall back to plaintext and is not initialized — call `initialize` again with your own `storageProvider` |
 
 `VouchersRepository`'s methods (`redeemVoucher`, `previewGiftCard`, `redeemGiftCard`) return their response directly and throw an `SdkError` on failure, like every other repository call.
 
@@ -670,7 +688,7 @@ Every list and detail read is served through an in-process cache keyed by call a
 
 Cache control:
 
-- `EsimplifiedSdk.clearAllCaches()` — drop everything. `AuthRepository.logout()` already does this for you.
+- `EsimplifiedSdk.clearAllCaches()` — drop everything. `AuthRepository.logout()` already does this for you, and the SDK does it whenever the session ends or changes customer (see [Signing out](#6d-signing-out)).
 - `repository.invalidateCache()` — `suspend`, on every cached repository; drops just that repository's entries.
 - `SdkConfig(enableCaching = false)` — gives every entry a zero TTL, so every read goes to the network. Per-call `cacheTTL` arguments still apply when caching is on.
 
@@ -707,7 +725,9 @@ One row per `…Result` method in the SDK. They take the same arguments as the m
 | `ThemeRepository` | `fetchPageThemeResult` | `fetchPageTheme` | `RepositoryResult<ThemePage?>` |
 | `ThemeRepository` | `fetchDestinationThemeResult` | `fetchDestinationTheme` | `RepositoryResult<ThemeDestination?>` |
 
-Where the inner type is not nullable, a failed read with nothing cached gives an empty value: an empty list, `Localization()`, `OrdersPage()` or `PackagesPage()`, with `failure` set.
+Where the inner type is not nullable, a failed read with nothing cached gives an empty value: an empty list, `Localization()`, `OrdersPage()` or `PackagesPage()`, with `failure` set. A cached empty list served after a failed refresh has `isStale = true`; an empty list with nothing cached has `isStale = false`.
+
+The twins that have a default body on the interface follow the same rule: the default calls the plain read and reports a failure as `failure`, with an empty list, `null` or `PackagesPage()` as the value. It never throws, so a fake that implements only the plain read still gets a twin that keeps the contract.
 
 `RepositoryResult` itself is in [Supporting types](#repositoryresult).
 
@@ -755,7 +775,7 @@ one needs `koin-androidx-compose`).
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
 | `login` | `email: String, password: String` | `GetTokenResponse` | Email/password login. Saves the session. `user` is always set on the returned response |
-| `loginWithRefreshToken` | `refreshToken: String` | `Customer` | Login using a stored refresh token. A rejected token clears the session and throws `SdkError.AuthenticationRequired` |
+| `loginWithRefreshToken` | `refreshToken: String` | `Customer` | Login using a stored refresh token. A rejected token (HTTP 400, 401 or 403) clears the session and throws `SdkError.AuthenticationRequired`. Any other failure keeps the session and throws the matching `SdkError` |
 | `signInWithGoogle` | `email: String, firstName: String, lastName: String, fullName: String, phoneNumber: String, providerAccountId: String, idToken: String` | `GetTokenResponse` | Google OAuth sign-in. Saves the session. `user` is always set; `newUser` is `true` when this sign-in created the account |
 | `register` | `email: String, password: String, firstName: String, lastName: String, phoneNumber: String, marketingConsent: Boolean?, referredBy: String? = null, loyaltyElection: String? = null` | `ProfileResponse` | Create new account |
 
@@ -772,7 +792,7 @@ one needs `koin-androidx-compose`).
 | Function | Parameters | Returns | Description |
 |----------|-----------|---------|-------------|
 | `verifyEmail` | `email: String, token: String? = null, orderUUID: String? = null, code: String? = null` | `VerifyEmailResponse` | Verify an email address with the link token or the emailed 6-digit `code`. Only the values you pass are sent. `newlyVerified` carries the backend's `newly_verified` flag when it sends one |
-| `deleteProfile` | — | `DeleteProfileResponse` | Delete user account |
+| `deleteProfile` | — | `DeleteProfileResponse` | Delete user account. On success the SDK empties its cache; call `logout()` to end the session |
 | `logout` | — | `Unit` | End the session and drop every cached read, so the next customer on the device is not served the previous one's data |
 
 Reading and updating the customer's profile is on [UserRepository](#userrepository).
@@ -1147,7 +1167,7 @@ Implement this to control how auth state is managed in your app.
 | `getRefreshToken` | — | `String` | Get current refresh token |
 | `getAuthState` | — | `Auth` | Get full auth state |
 | `save` | `auth: Auth` | `Unit` | Save auth state. Also called with the new tokens after every token renewal, including one done by a `TokenRefresher` |
-| `onAuthenticationFailed` | — | `Unit` | Called when a token renewal is rejected, when a `TokenRefresher` fails, and when `loginWithRefreshToken` is rejected; defaults to saving `Auth.Unauthenticated` |
+| `onAuthenticationFailed` | — | `Unit` | Called once when a token renewal is rejected, when a `TokenRefresher` throws or returns an empty access token, and when `loginWithRefreshToken` is rejected; defaults to saving `Auth.Unauthenticated` |
 
 ### SecureStorageProvider
 
@@ -1176,7 +1196,9 @@ Auth.Authenticated(
 )
 ```
 
-`Auth.Authenticated.isExpired` is `true` once the token is within five minutes of `expires`, which is the window the SDK refreshes in.
+`Auth.Authenticated.isExpired` is `true` once the token is within five minutes of `expires`. The SDK refreshes in that window, except for a token it issued through a renewal with a lifetime under 25 minutes: there it waits until a fifth of the lifetime is left.
+
+A session your app starts itself with `sessionManager.save(Auth.Authenticated(...))` needs a non-empty `user.id`. The default `SessionManager` restores a session after a restart only when the access token and `user.id` are both stored.
 
 ---
 

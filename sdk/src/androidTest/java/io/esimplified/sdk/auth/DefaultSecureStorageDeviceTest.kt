@@ -3,8 +3,10 @@ package io.esimplified.sdk.auth
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.esimplified.sdk.model.Customer
 import java.io.File
 import java.security.KeyStore
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,6 +87,105 @@ class DefaultSecureStorageDeviceTest {
         DefaultSecureStorage(context)
 
         assertFalse(legacy.exists())
+    }
+
+    @Test
+    fun sessionSavedTogetherSurvivesANewInstance() {
+        val auth = Auth.Authenticated(
+            user = Customer(id = "user-123", email = "a@example.com", firstName = "Ann"),
+            expires = LocalDateTime.of(2030, 1, 1, 0, 0),
+            accessToken = "access-xyz",
+            refreshToken = "refresh-abc",
+        )
+
+        DefaultSessionManager(DefaultSecureStorage(context)).save(auth)
+
+        val restored = DefaultSessionManager(DefaultSecureStorage(context)).getAuthState() as Auth.Authenticated
+        assertEquals("user-123", restored.user.id)
+        assertEquals("a@example.com", restored.user.email)
+        assertEquals("Ann", restored.user.firstName)
+        assertEquals("access-xyz", restored.accessToken)
+        assertEquals("refresh-abc", restored.refreshToken)
+        assertEquals(auth.expires, restored.expires)
+    }
+
+    @Test
+    fun secureSaveAllWritesEveryValueInTheSameFormatAsSecureSave() {
+        val storage = DefaultSecureStorage(context)
+
+        val saved = storage.secureSaveAll(mapOf("first" to "one", "second" to "two", "empty" to ""))
+
+        assertTrue(saved)
+        assertEquals("one", storage.secureLoad("first", "fallback"))
+        assertEquals("two", DefaultSecureStorage(context).secureLoad("second", "fallback"))
+        assertEquals("", storage.secureLoad("empty", "fallback"))
+        storage.secureSave("three", "first")
+        assertEquals("three", storage.secureLoad("first", "fallback"))
+    }
+
+    @Test
+    fun aNewSessionReplacesEveryValueOfTheOldOne() {
+        val storage = DefaultSecureStorage(context)
+        val session = DefaultSessionManager(storage)
+        val first = Auth.Authenticated(
+            user = Customer(id = "user-a", email = "a@example.com", preferredCurrency = "ZAR"),
+            expires = LocalDateTime.of(2030, 1, 1, 0, 0),
+            accessToken = "access-a",
+            refreshToken = "refresh-a",
+        )
+        session.save(first)
+
+        session.save(first.copy(user = Customer(id = "user-b", email = "b@example.com"), accessToken = "access-b"))
+
+        val restored = DefaultSessionManager(DefaultSecureStorage(context)).getAuthState() as Auth.Authenticated
+        assertEquals("user-b", restored.user.id)
+        assertEquals("b@example.com", restored.user.email)
+        assertEquals(null, restored.user.preferredCurrency)
+        assertEquals("access-b", restored.accessToken)
+        assertEquals("refresh-a", restored.refreshToken)
+    }
+
+    @Test
+    fun aValueMovedToAnotherKeyIsRemovedAndTheRestStay() {
+        val storage = DefaultSecureStorage(context)
+        storage.secureSaveAll(mapOf("first" to "one", "second" to "two"))
+        val prefs = context.getSharedPreferences(DefaultSecureStorage.PREFS_NAME, Context.MODE_PRIVATE)
+        val (overwritten, source) = prefs.all.keys.toList()
+        prefs.edit().putString(overwritten, prefs.getString(source, null)).commit()
+
+        val values = listOf(storage.secureLoad("first", "gone"), storage.secureLoad("second", "gone"))
+
+        assertEquals(1, values.count { it == "gone" })
+        assertEquals(1, values.count { it == "one" || it == "two" })
+        assertFalse(prefs.contains(overwritten))
+        assertEquals(1, prefs.all.size)
+    }
+
+    @Test
+    fun aValueThatIsNotBase64IsRemoved() {
+        val storage = DefaultSecureStorage(context)
+        storage.secureSave("access-xyz", "token")
+        val prefs = context.getSharedPreferences(DefaultSecureStorage.PREFS_NAME, Context.MODE_PRIVATE)
+        val storedKey = prefs.all.keys.single()
+        prefs.edit().putString(storedKey, "not base64 !!").commit()
+
+        assertEquals("fallback", storage.secureLoad("token", "fallback"))
+        assertFalse(prefs.contains(storedKey))
+    }
+
+    @Test
+    fun readingAndRewritingTheSameKeyKeepsUsingTheSameEntry() {
+        val storage = DefaultSecureStorage(context)
+        storage.secureSave("one", "token")
+        assertEquals("one", storage.secureLoad("token", ""))
+        assertEquals("one", storage.secureLoad("token", ""))
+
+        storage.secureSave("two", "token")
+
+        assertEquals("two", storage.secureLoad("token", ""))
+        assertEquals("two", DefaultSecureStorage(context).secureLoad("token", ""))
+        val prefs = context.getSharedPreferences(DefaultSecureStorage.PREFS_NAME, Context.MODE_PRIVATE)
+        assertEquals(1, prefs.all.size)
     }
 
     @Test

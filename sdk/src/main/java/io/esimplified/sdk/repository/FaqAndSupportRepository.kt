@@ -39,7 +39,7 @@ interface FaqAndSupportRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = FAQS_TTL,
     ): RepositoryResult<List<Faq>> =
-        RepositoryResult(fetchDestinationFaqs(countryNameSlug, forceRefresh, cacheTTL))
+        listResultOf { fetchDestinationFaqs(countryNameSlug, forceRefresh, cacheTTL) }
 
     suspend fun fetchTermsResult(
         language: String,

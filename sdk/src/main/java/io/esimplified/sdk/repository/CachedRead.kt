@@ -38,10 +38,9 @@ internal suspend inline fun <reified T : Any> SdkCache.cachedListResult(
     fetch: () -> List<T>,
 ): RepositoryResult<List<T>> {
     val result = cachedResult<List<T>>(key, forceRefresh, ttl, fetch)
-    val value = result.value ?: emptyList()
     return RepositoryResult(
-        value = value,
-        isStale = result.isStale && value.isNotEmpty(),
+        value = result.value ?: emptyList(),
+        isStale = result.isStale,
         failure = result.failure,
     )
 }
@@ -56,9 +55,24 @@ internal fun <T : Any> RepositoryResult<T?>.valueOrThrow(): T {
 
 internal fun <T> RepositoryResult<List<T>>.listOrThrow(): List<T> {
     val failed = failure
-    if (value.isNotEmpty() || failed == null) return value
+    if (value.isNotEmpty() || isStale || failed == null) return value
     throw failed.orUnknown()
 }
+
+internal inline fun <T> listResultOf(read: () -> List<T>): RepositoryResult<List<T>> =
+    resultOf(emptyList(), read)
+
+internal inline fun <T : Any> nullableResultOf(read: () -> T?): RepositoryResult<T?> =
+    resultOf(null, read)
+
+internal inline fun <T> resultOf(empty: T, read: () -> T): RepositoryResult<T> =
+    try {
+        RepositoryResult(read())
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (failure: Throwable) {
+        RepositoryResult(empty, failure = failure.asSdkError())
+    }
 
 // endregion
 

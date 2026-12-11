@@ -92,7 +92,7 @@ internal class SdkGraph(
     val paymentsRepository: PaymentsRepository = PaymentsRepositoryImpl(apiService, sessionManager)
     val promoCodeRepository: PromoCodeRepository = PromoCodeRepositoryImpl(apiService, json)
     val loyaltyRepository: LoyaltyRepository = LoyaltyRepositoryImpl(apiService, cache)
-    val userRepository: UserRepository = UserRepositoryImpl(apiService, sessionManager, storageProvider)
+    val userRepository: UserRepository = UserRepositoryImpl(apiService, sessionManager)
     val notificationRepository: NotificationRepository = NotificationRepositoryImpl(apiService)
     val visaRewardsRepository: VisaRewardsRepository = VisaRewardsRepositoryImpl(apiService)
     val phoneVerificationRepository: PhoneVerificationRepository = PhoneVerificationRepositoryImpl(apiService)

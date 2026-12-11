@@ -8,6 +8,7 @@ import io.esimplified.sdk.network.ApiErrorMessage
 import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.RepositoryResult
+import io.esimplified.sdk.repository.apiRead
 import io.esimplified.sdk.repository.apiRejection
 import io.esimplified.sdk.repository.cachedListResult
 import io.esimplified.sdk.repository.cachedResult
@@ -133,7 +134,7 @@ internal class EsimRepositoryImpl(
         isAutoTopUp: Boolean?,
         isArchived: Boolean?,
         isPrimary: Boolean?
-    ) {
+    ) = apiRead {
         invalidateEsimCaches(iccid)
         val response = apiService.updateEsim(
             id = iccid,

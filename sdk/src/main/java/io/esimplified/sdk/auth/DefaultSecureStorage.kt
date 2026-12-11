@@ -7,6 +7,8 @@ import android.security.keystore.KeyProperties
 import io.esimplified.sdk.SdkLog
 import java.security.KeyStore
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
@@ -16,6 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 internal interface StorageKeyValues {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
+    fun putStrings(entries: Map<String, String>)
     fun remove(key: String)
     fun clear()
 }
@@ -26,10 +29,16 @@ internal interface StorageCrypto {
     fun decrypt(sealed: ByteArray, associatedData: ByteArray): ByteArray
 }
 
+internal interface AllOrNothingSecureStorage {
+    fun secureSaveAll(entries: Map<String, String>): Boolean
+}
+
 internal class DefaultSecureStorage internal constructor(
     private val values: StorageKeyValues,
     private val crypto: StorageCrypto,
-) : SecureStorageProvider {
+) : SecureStorageProvider, AllOrNothingSecureStorage {
+
+    private val storedKeys = ConcurrentHashMap<String, String>()
 
     constructor(context: Context) : this(openStorage(context.applicationContext))
 
@@ -38,6 +47,20 @@ internal class DefaultSecureStorage internal constructor(
     override fun secureLoad(key: String, default: String): String = read(key)?.let { decodeAs(it, default) } ?: default
 
     override fun secureSave(value: String, forKey: String) = write(forKey, encode(value))
+
+    override fun secureSaveAll(entries: Map<String, String>): Boolean =
+        try {
+            values.putStrings(
+                entries.entries.associate { (key, value) ->
+                    val storedKey = storedKey(key)
+                    storedKey to seal(storedKey, "s:$value")
+                }
+            )
+            true
+        } catch (e: Exception) {
+            SdkLog.e("Failed to save ${entries.size} values together; nothing was written", e)
+            false
+        }
 
     override fun clearSecureStorage() {
         try {
@@ -60,7 +83,7 @@ internal class DefaultSecureStorage internal constructor(
 
     private fun read(key: String): String? {
         val storedKey = try {
-            crypto.hashKey(key)
+            storedKey(key)
         } catch (e: Exception) {
             SdkLog.e("Failed to load key=$key", e)
             return null
@@ -69,18 +92,26 @@ internal class DefaultSecureStorage internal constructor(
         return try {
             String(crypto.decrypt(Base64.getDecoder().decode(sealed), storedKey.toByteArray()), Charsets.UTF_8)
         } catch (e: Exception) {
-            SdkLog.e("Failed to decrypt key=$key; removing it", e)
-            values.remove(storedKey)
+            if (e is AEADBadTagException || e is IllegalArgumentException) {
+                SdkLog.e("Stored value for key=$key is not readable; removing it", e)
+                values.remove(storedKey)
+            } else {
+                SdkLog.e("Failed to decrypt key=$key; keeping it", e)
+            }
             null
         }
     }
 
+    private fun storedKey(key: String): String = storedKeys.getOrPut(key) { crypto.hashKey(key) }
+
+    private fun seal(storedKey: String, encoded: String): String =
+        Base64.getEncoder().encodeToString(crypto.encrypt(encoded.toByteArray(Charsets.UTF_8), storedKey.toByteArray()))
+
     private fun write(key: String, encoded: String?) {
         if (encoded == null) return
         try {
-            val storedKey = crypto.hashKey(key)
-            val sealed = crypto.encrypt(encoded.toByteArray(Charsets.UTF_8), storedKey.toByteArray())
-            values.putString(storedKey, Base64.getEncoder().encodeToString(sealed))
+            val storedKey = storedKey(key)
+            values.putString(storedKey, seal(storedKey, encoded))
         } catch (e: Exception) {
             SdkLog.e("Failed to save key=$key", e)
         }
@@ -155,6 +186,11 @@ internal class DefaultSecureStorage internal constructor(
 internal class SharedPreferencesKeyValues(private val prefs: SharedPreferences) : StorageKeyValues {
     override fun getString(key: String): String? = prefs.getString(key, null)
     override fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
+    override fun putStrings(entries: Map<String, String>) {
+        val editor = prefs.edit()
+        entries.forEach { (key, value) -> editor.putString(key, value) }
+        editor.apply()
+    }
     override fun remove(key: String) = prefs.edit().remove(key).apply()
     override fun clear() = prefs.edit().clear().apply()
 }
@@ -229,14 +265,15 @@ internal class KeystoreCrypto : StorageCrypto {
 }
 
 /**
- * Thrown when the SDK cannot initialise its encrypted storage even after a wipe-and-retry.
+ * Thrown by `EsimplifiedSdk.initialize` when the SDK cannot open its encrypted storage even after
+ * a wipe and one retry. The SDK is not initialized and will NOT fall back to unencrypted storage.
  *
- * Consumers must handle this at SDK init by signing the user out and re-prompting for
- * credentials. The SDK will NOT fall back to unencrypted storage.
+ * Catch it where `initialize` is called and call `initialize` again with your own
+ * `storageProvider`. The stored session is gone, so the customer signs in again.
  */
 class SecureStorageInitException(cause: Throwable) : Exception(
     "Encrypted storage could not be initialised. " +
-        "The SDK refuses to fall back to plaintext storage. " +
-        "Sign the user out and prompt them to re-authenticate.",
+        "The SDK refuses to fall back to plaintext storage and is not initialized. " +
+        "Call initialize again with your own storageProvider.",
     cause,
 )

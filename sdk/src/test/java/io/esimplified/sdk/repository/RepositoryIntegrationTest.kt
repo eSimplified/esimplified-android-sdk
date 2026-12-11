@@ -678,7 +678,7 @@ class RepositoryIntegrationTest {
     fun `UserRepository getUserLocation hits the location endpoint`() = runTest {
         enqueueJson("""{"location":{"country":"ZA"}}""")
 
-        val repo = UserRepositoryImpl(apiService, sessionManager, storage)
+        val repo = UserRepositoryImpl(apiService, sessionManager)
         val response = repo.getUserLocation()
 
         assertEquals("ZA", response.location?.country)

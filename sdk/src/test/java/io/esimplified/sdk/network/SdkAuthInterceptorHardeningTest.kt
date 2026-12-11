@@ -1,0 +1,356 @@
+package io.esimplified.sdk.network
+
+import io.esimplified.sdk.SdkConfig
+import io.esimplified.sdk.auth.Auth
+import io.esimplified.sdk.auth.DefaultSessionManager
+import io.esimplified.sdk.auth.RefreshedTokens
+import io.esimplified.sdk.auth.SessionManager
+import io.esimplified.sdk.auth.TokenRefresher
+import io.esimplified.sdk.fake.FakeSecureStorage
+import io.esimplified.sdk.model.Customer
+import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.IOException
+import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+
+class SdkAuthInterceptorHardeningTest {
+
+    private class CountingSessionManager(private val delegate: SessionManager) : SessionManager by delegate {
+        val authenticationFailures = AtomicInteger(0)
+        var failOnSave: RuntimeException? = null
+
+        override fun save(auth: Auth) {
+            if (auth is Auth.Authenticated) failOnSave?.let { throw it }
+            delegate.save(auth)
+        }
+
+        override fun onAuthenticationFailed() {
+            authenticationFailures.incrementAndGet()
+            delegate.onAuthenticationFailed()
+        }
+    }
+
+    private lateinit var mockWebServer: MockWebServer
+    private lateinit var sessionManager: CountingSessionManager
+    private val hookCalls = AtomicInteger(0)
+    private val refreshRequests = AtomicInteger(0)
+
+    @Before
+    fun setup() {
+        mockWebServer = MockWebServer()
+        mockWebServer.start()
+        sessionManager = CountingSessionManager(DefaultSessionManager(FakeSecureStorage()))
+    }
+
+    @After
+    fun teardown() {
+        mockWebServer.shutdown()
+    }
+
+    // region Requests waiting on a failed renewal
+    @Test
+    fun `requests waiting on a hook that fails do not call it again`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val failing = hook {
+            delay(300)
+            throw IOException("partner backend unreachable")
+        }
+
+        val outcomes = executeConcurrently(clientWith(failing), threads = 5)
+
+        assertEquals(5, outcomes.count { it is SdkError.AuthenticationRequired })
+        assertEquals(1, hookCalls.get())
+        assertEquals(1, sessionManager.authenticationFailures.get())
+        assertFalse(sessionManager.isAuthenticated())
+    }
+
+    @Test
+    fun `requests waiting on a rejected refresh do not send it again`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never", refreshCode = 400, refreshDelayMillis = 300)
+
+        val outcomes = executeConcurrently(clientWith(null), threads = 5)
+
+        assertEquals(5, outcomes.count { it is SdkError.AuthenticationRequired })
+        assertEquals(1, refreshRequests.get())
+        assertEquals(1, sessionManager.authenticationFailures.get())
+        assertFalse(sessionManager.isAuthenticated())
+    }
+
+    @Test
+    fun `requests waiting on an expiring token share one failed hook call`() {
+        sessionManager.save(authenticated(expiresInSeconds = 30))
+        serve(acceptedAuthorization = "Bearer never")
+        val failing = hook {
+            delay(300)
+            throw IOException("partner backend unreachable")
+        }
+
+        val outcomes = executeConcurrently(clientWith(failing), threads = 5)
+
+        assertEquals(5, outcomes.count { it is SdkError.AuthenticationRequired })
+        assertEquals(1, hookCalls.get())
+        assertEquals(1, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `requests waiting on a hook that times out share that one failure`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val hanging = hook {
+            delay(60_000)
+            RefreshedTokens("late", "late", 3600)
+        }
+
+        val startedAt = System.nanoTime()
+        val outcomes = executeConcurrently(clientWith(hanging, hookTimeout = 400.milliseconds), threads = 4)
+        val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
+
+        assertEquals(4, outcomes.count { it is IOException && it !is SdkError.AuthenticationRequired })
+        assertEquals(1, hookCalls.get())
+        assertTrue("Waited $elapsedMillis ms", elapsedMillis < 1_500)
+        assertTrue(sessionManager.isAuthenticated())
+    }
+    // endregion
+
+    // region Hook timeout
+    @Test
+    fun `a hook that never returns fails the request after the timeout and keeps the session`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val hanging = hook {
+            delay(60_000)
+            RefreshedTokens("late", "late", 3600)
+        }
+
+        val startedAt = System.nanoTime()
+        val thrown = runCatching { execute(clientWith(hanging, hookTimeout = 300.milliseconds)) }.exceptionOrNull()
+        val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
+
+        assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+        assertFalse(thrown is SdkError.AuthenticationRequired)
+        assertTrue("Waited $elapsedMillis ms", elapsedMillis < 5_000)
+        assertTrue(sessionManager.isAuthenticated())
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `a hook that blocks its thread still times out`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val release = CountDownLatch(1)
+        val blocking = hook {
+            release.await(20, TimeUnit.SECONDS)
+            RefreshedTokens("late", "late", 3600)
+        }
+
+        val startedAt = System.nanoTime()
+        val thrown = runCatching { execute(clientWith(blocking, hookTimeout = 300.milliseconds)) }.exceptionOrNull()
+        val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
+        release.countDown()
+
+        assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+        assertTrue("Waited $elapsedMillis ms", elapsedMillis < 5_000)
+        assertTrue(sessionManager.isAuthenticated())
+    }
+    // endregion
+
+    // region Nothing but an IOException leaves the interceptor
+    @Test
+    fun `an expiry too large to add is clamped`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer hook-access")
+
+        val code = execute(clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", Long.MAX_VALUE) }))
+
+        assertEquals(200, code)
+        val saved = sessionManager.getAuthState() as Auth.Authenticated
+        assertEquals("hook-access", saved.accessToken)
+        assertTrue(saved.expires.isAfter(LocalDateTime.now().plusDays(1)))
+    }
+
+    @Test
+    fun `a negative expiry is clamped to a token that is already due`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer hook-access")
+
+        val code = execute(clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", Long.MIN_VALUE) }))
+
+        assertEquals(200, code)
+        val saved = sessionManager.getAuthState() as Auth.Authenticated
+        assertFalse(saved.expires.isBefore(LocalDateTime.now().minusMinutes(1)))
+    }
+
+    @Test
+    fun `a hook that throws an Error ends the session with authenticationRequired`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+
+        val thrown = runCatching { execute(clientWith(hook { throw NotImplementedError("hook not written") })) }
+            .exceptionOrNull()
+
+        assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertFalse(sessionManager.isAuthenticated())
+    }
+
+    @Test
+    fun `a session manager that cannot save the hook's tokens fails the request with an IOException`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer hook-access")
+        sessionManager.failOnSave = IllegalStateException("disk full")
+
+        val thrown = runCatching { execute(clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", 3600) })) }
+            .exceptionOrNull()
+
+        assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+    }
+
+    @Test
+    fun `a session manager that cannot save refreshed tokens fails the request with an IOException`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer refreshed-access")
+        sessionManager.failOnSave = IllegalStateException("disk full")
+
+        val thrown = runCatching { execute(clientWith(null)) }.exceptionOrNull()
+
+        assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+    }
+    // endregion
+
+    // region Short-lived tokens
+    @Test
+    fun `a two minute token from the hook is not renewed before every request`() {
+        sessionManager.save(authenticated(expiresInSeconds = 30))
+        serve(acceptedAuthorization = "Bearer hook-access")
+        val client = clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", 120) })
+
+        val codes = List(4) { execute(client) }
+
+        assertEquals(List(4) { 200 }, codes)
+        assertEquals(1, hookCalls.get())
+    }
+
+    @Test
+    fun `a two minute token from auth token is not renewed before every request`() {
+        sessionManager.save(authenticated(expiresInSeconds = 30))
+        serve(acceptedAuthorization = "Bearer refreshed-access", refreshExpiresIn = 120)
+        val client = clientWith(null)
+
+        val codes = List(4) { execute(client) }
+
+        assertEquals(List(4) { 200 }, codes)
+        assertEquals(1, refreshRequests.get())
+    }
+
+    @Test
+    fun `a short-lived token is renewed once it is inside the last fifth of its life`() {
+        sessionManager.save(authenticated(expiresInSeconds = 30))
+        serve(acceptedAuthorization = "Bearer hook-access")
+        val client = clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", 120) })
+        execute(client)
+        val issued = sessionManager.getAuthState() as Auth.Authenticated
+
+        sessionManager.save(issued.copy(expires = LocalDateTime.now().plusSeconds(20)))
+        execute(client)
+
+        assertEquals(2, hookCalls.get())
+    }
+
+    @Test
+    fun `a long-lived token is still renewed five minutes before it expires`() {
+        sessionManager.save(authenticated(expiresInSeconds = 30))
+        serve(acceptedAuthorization = "Bearer hook-access")
+        val client = clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", 7200) })
+        execute(client)
+        val issued = sessionManager.getAuthState() as Auth.Authenticated
+
+        sessionManager.save(issued.copy(expires = LocalDateTime.now().plusSeconds(240)))
+        execute(client)
+
+        assertEquals(2, hookCalls.get())
+    }
+    // endregion
+
+    private fun hook(refresh: suspend () -> RefreshedTokens) = object : TokenRefresher {
+        override suspend fun refreshTokens(): RefreshedTokens {
+            hookCalls.incrementAndGet()
+            return refresh()
+        }
+    }
+
+    private fun clientWith(refresher: TokenRefresher?, hookTimeout: Duration = 30.seconds): OkHttpClient {
+        val config = SdkConfig.forTesting(baseUrl = mockWebServer.url("/").toString().trimEnd('/'))
+        return OkHttpClient.Builder()
+            .addInterceptor(SdkAuthInterceptor(sessionManager, config, refresher, hookTimeout))
+            .build()
+    }
+
+    private fun serve(
+        acceptedAuthorization: String,
+        refreshCode: Int = 200,
+        refreshDelayMillis: Long = 0,
+        refreshExpiresIn: Int = 3600,
+    ) {
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path.orEmpty().contains("auth/token")) {
+                    refreshRequests.incrementAndGet()
+                    return MockResponse()
+                        .setResponseCode(refreshCode)
+                        .setBodyDelay(refreshDelayMillis, TimeUnit.MILLISECONDS)
+                        .setBody(
+                            """{"access_token":"refreshed-access","refresh_token":"refreshed-refresh","expires_in":$refreshExpiresIn}"""
+                        )
+                }
+                val authorized = request.getHeader("authorization") == acceptedAuthorization
+                return MockResponse().setResponseCode(if (authorized) 200 else 401)
+            }
+        }
+    }
+
+    private fun execute(client: OkHttpClient): Int =
+        client.newCall(Request.Builder().url(mockWebServer.url("/api/test")).build()).execute().use { it.code }
+
+    private fun executeConcurrently(client: OkHttpClient, threads: Int): List<Throwable?> {
+        val pool = Executors.newFixedThreadPool(threads)
+        val start = CountDownLatch(1)
+        val outcomes = ConcurrentLinkedQueue<Result<Int>>()
+        repeat(threads) {
+            pool.submit {
+                start.await()
+                outcomes.add(runCatching { execute(client) })
+            }
+        }
+        start.countDown()
+        pool.shutdown()
+        pool.awaitTermination(20, TimeUnit.SECONDS)
+        return outcomes.map { it.exceptionOrNull() }
+    }
+
+    private fun authenticated(expiresInSeconds: Long) = Auth.Authenticated(
+        user = Customer(id = "user-123", email = "test@example.com"),
+        expires = LocalDateTime.now().plusSeconds(expiresInSeconds),
+        accessToken = "old-access",
+        refreshToken = "old-refresh",
+    )
+}

@@ -18,7 +18,7 @@ interface StoreReviewRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = STORE_REVIEW_TTL,
     ): RepositoryResult<RatingApiResponse?> =
-        RepositoryResult(fetchStoreReview(forceRefresh, cacheTTL))
+        nullableResultOf { fetchStoreReview(forceRefresh, cacheTTL) }
     // endregion
 
     // region Cache

@@ -1,12 +1,16 @@
 package io.esimplified.sdk.auth
 
+import io.esimplified.sdk.model.Customer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.ProviderException
+import java.time.LocalDateTime
 import java.util.Base64
 import javax.crypto.Cipher
+import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
@@ -17,6 +21,7 @@ class DefaultSecureStorageTest {
         val entries = LinkedHashMap<String, String>()
         override fun getString(key: String): String? = entries[key]
         override fun putString(key: String, value: String) { entries[key] = value }
+        override fun putStrings(entries: Map<String, String>) { this.entries.putAll(entries) }
         override fun remove(key: String) { entries.remove(key) }
         override fun clear() = entries.clear()
     }
@@ -25,18 +30,28 @@ class DefaultSecureStorageTest {
         private val aes = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         private val hmac = KeyGenerator.getInstance("HmacSHA256").generateKey()
 
+        var hashCalls = 0
+        var decryptFailure: Exception? = null
+        var encryptsBeforeFailure: Int? = null
+
         override fun hashKey(key: String): String {
+            hashCalls++
             val mac = Mac.getInstance("HmacSHA256").apply { init(hmac) }
             return Base64.getUrlEncoder().encodeToString(mac.doFinal(key.toByteArray()))
         }
 
         override fun encrypt(plain: ByteArray, associatedData: ByteArray): ByteArray {
+            encryptsBeforeFailure?.let { remaining ->
+                if (remaining == 0) throw ProviderException("Keystore unavailable")
+                encryptsBeforeFailure = remaining - 1
+            }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, aes) }
             cipher.updateAAD(associatedData)
             return cipher.iv + cipher.doFinal(plain)
         }
 
         override fun decrypt(sealed: ByteArray, associatedData: ByteArray): ByteArray {
+            decryptFailure?.let { throw it }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, aes, GCMParameterSpec(128, sealed, 0, 12))
             cipher.updateAAD(associatedData)
@@ -45,7 +60,8 @@ class DefaultSecureStorageTest {
     }
 
     private val values = MemoryKeyValues()
-    private val storage = DefaultSecureStorage(values, SoftwareCrypto())
+    private val crypto = SoftwareCrypto()
+    private val storage = DefaultSecureStorage(values, crypto)
 
     @Test
     fun `every supported type reads back as saved`() {
@@ -107,6 +123,75 @@ class DefaultSecureStorageTest {
         assertEquals("", storage.secureLoad("access", ""))
         assertTrue(values.entries.isEmpty())
     }
+
+    @Test
+    fun `a Keystore failure on read returns the default and keeps the value`() {
+        storage.secureSave("token", "access")
+
+        crypto.decryptFailure = ProviderException("Keystore busy")
+        val duringFailure = storage.secureLoad("access", "fallback")
+        crypto.decryptFailure = null
+
+        assertEquals("fallback", duringFailure)
+        assertEquals("token", storage.secureLoad("access", ""))
+    }
+
+    @Test
+    fun `a wrapped Keystore failure on read keeps the value`() {
+        storage.secureSave("token", "access")
+
+        crypto.decryptFailure = IllegalBlockSizeException("Keystore operation failed")
+        storage.secureLoad("access", "")
+        crypto.decryptFailure = null
+
+        assertEquals("token", storage.secureLoad("access", ""))
+    }
+
+    @Test
+    fun `a key name is hashed once however often it is read or written`() {
+        storage.secureSave("token", "access")
+        storage.secureLoad("access", "")
+        storage.secureLoad("access", "")
+        storage.secureSave("other", "access")
+
+        assertEquals(1, crypto.hashCalls)
+        assertEquals("other", storage.secureLoad("access", ""))
+    }
+
+    @Test
+    fun `a session save that cannot encrypt every value keeps the previous complete session`() {
+        val session = DefaultSessionManager(storage)
+        session.save(session("user-a", "access-a", "refresh-a"))
+
+        crypto.encryptsBeforeFailure = 5
+        session.save(session("user-b", "access-b", "refresh-b"))
+        crypto.encryptsBeforeFailure = null
+
+        val restored = DefaultSessionManager(storage).getAuthState() as Auth.Authenticated
+        assertEquals("user-a", restored.user.id)
+        assertEquals("a@example.com", restored.user.email)
+        assertEquals("access-a", restored.accessToken)
+        assertEquals("refresh-a", restored.refreshToken)
+    }
+
+    @Test
+    fun `a session save writes every value and restores in a new session manager`() {
+        DefaultSessionManager(storage).save(session("user-a", "access-a", "refresh-a"))
+
+        val restored = DefaultSessionManager(storage).getAuthState() as Auth.Authenticated
+
+        assertEquals("user-a", restored.user.id)
+        assertEquals("access-a", restored.accessToken)
+        assertEquals("refresh-a", restored.refreshToken)
+        assertEquals(14, values.entries.size)
+    }
+
+    private fun session(userId: String, accessToken: String, refreshToken: String) = Auth.Authenticated(
+        user = Customer(id = userId, email = "${userId.removePrefix("user-")}@example.com"),
+        expires = LocalDateTime.of(2030, 1, 1, 0, 0),
+        accessToken = accessToken,
+        refreshToken = refreshToken,
+    )
 
     @Test
     fun `clearing removes everything`() {
