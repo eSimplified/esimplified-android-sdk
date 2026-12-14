@@ -65,16 +65,19 @@ internal class RedactingHttpLogger : Interceptor {
         return when {
             contentType.contains("json", ignoreCase = true) -> redactJsonBody(raw)
             contentType.contains("x-www-form-urlencoded", ignoreCase = true) -> redactFormBody(raw)
+            raw.looksLikeJson() -> redactJsonBody(raw)
             else -> raw
         }
     }
+
+    private fun String.looksLikeJson(): Boolean = trimStart().let { it.startsWith("{") || it.startsWith("[") }
 
     private fun redactJsonBody(raw: String): String {
         return try {
             val element = jsonParser.parseToJsonElement(raw)
             jsonParser.encodeToString(JsonElement.serializer(), redactJsonElement(element))
         } catch (_: Exception) {
-            raw
+            "$REDACTED (not valid JSON, ${raw.toByteArray().size} bytes)"
         }
     }
 
