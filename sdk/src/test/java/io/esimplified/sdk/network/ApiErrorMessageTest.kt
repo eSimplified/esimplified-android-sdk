@@ -111,6 +111,13 @@ class ApiErrorMessageTest {
     }
 
     @Test
+    fun `an html page is never the message`() {
+        assertNull(ApiErrorMessage.parseOrNull("<html><body><h1>502 Bad Gateway</h1></body></html>"))
+        assertNull(ApiErrorMessage.parseOrNull("\n  <!DOCTYPE html>\n<html><head><title>Error</title></head></html>"))
+        assertEquals("Unknown error", ApiErrorMessage.parse("<html><body>blocked</body></html>"))
+    }
+
+    @Test
     fun `an empty body falls back to unknown error`() {
         assertEquals("Unknown error", ApiErrorMessage.parse(""))
     }

@@ -150,9 +150,11 @@ internal class OrdersRepositoryImpl(
                     return OrderSettlement.Failed(fetchOrderOnce(orderUuid, deadline, interval))
                 }
                 if (probe.isFulfilled) {
+                    val key = orderKey(orderUuid)
+                    val startedAt = cache.invalidationCount(key)
                     val order = fetchOrderOnce(orderUuid, deadline, interval)
                     if (order != null && order.isFulfilled) {
-                        cache.set(orderKey(orderUuid), order, OrdersRepository.ORDER_DETAIL_TTL)
+                        cache.setUnlessInvalidatedSince(startedAt, key, order, OrdersRepository.ORDER_DETAIL_TTL)
                         return OrderSettlement.Fulfilled(order)
                     }
                 }

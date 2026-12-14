@@ -36,22 +36,22 @@ internal class DefaultSessionManager(
 
     private fun getStorageState(): Auth {
         return try {
-            val accessToken = storage.secureLoad(KEY_ACCESS_TOKEN, "")
-            val refreshToken = storage.secureLoad(KEY_REFRESH_TOKEN, "")
-            val expiresIn = storage.secureLoad(KEY_ACCESS_TOKEN_EXPIRE, "")
+            val accessToken = stored(KEY_ACCESS_TOKEN)
+            val refreshToken = stored(KEY_REFRESH_TOKEN)
+            val expiresIn = stored(KEY_ACCESS_TOKEN_EXPIRE)
 
             val user = Customer(
-                id = storage.secureLoad(KEY_USER_ID, ""),
-                firstName = storage.secureLoad(KEY_USER_FIRST_NAME, ""),
-                lastName = storage.secureLoad(KEY_USER_LAST_NAME, ""),
-                fullName = storage.secureLoad(KEY_USER_FULL_NAME, ""),
-                phoneNumber = storage.secureLoad(KEY_USER_PHONE_NUMBER, ""),
-                phoneVerified = storage.secureLoad(KEY_USER_PHONE_VERIFIED, "").toBooleanStrictOrNull(),
-                externalReference = storage.secureLoad(KEY_USER_EXTERNAL_REFERENCE, ""),
-                referralCode = storage.secureLoad(KEY_USER_REFERRAL_CODE, ""),
-                email = storage.secureLoad(KEY_USER_EMAIL, ""),
-                preferredLanguage = storage.secureLoad(KEY_USER_PREFERRED_LANGUAGE, "").takeIf { it.isNotEmpty() },
-                preferredCurrency = storage.secureLoad(KEY_USER_PREFERRED_CURRENCY, "").takeIf { it.isNotEmpty() }
+                id = stored(KEY_USER_ID),
+                firstName = stored(KEY_USER_FIRST_NAME),
+                lastName = stored(KEY_USER_LAST_NAME),
+                fullName = stored(KEY_USER_FULL_NAME),
+                phoneNumber = stored(KEY_USER_PHONE_NUMBER),
+                phoneVerified = stored(KEY_USER_PHONE_VERIFIED).toBooleanStrictOrNull(),
+                externalReference = stored(KEY_USER_EXTERNAL_REFERENCE),
+                referralCode = stored(KEY_USER_REFERRAL_CODE),
+                email = stored(KEY_USER_EMAIL),
+                preferredLanguage = stored(KEY_USER_PREFERRED_LANGUAGE).takeIf { it.isNotEmpty() },
+                preferredCurrency = stored(KEY_USER_PREFERRED_CURRENCY).takeIf { it.isNotEmpty() }
             )
 
             if (accessToken.isEmpty() || user.id.isEmpty()) {
@@ -69,6 +69,9 @@ internal class DefaultSessionManager(
             Auth.Unauthenticated
         }
     }
+
+    private fun stored(key: String): String =
+        if (storage is FaultReportingSecureStorage) storage.secureLoadOrThrow(key, "") else storage.secureLoad(key, "")
 
     private val _state = MutableStateFlow(getStorageState())
     val state: StateFlow<Auth> = _state.asStateFlow()

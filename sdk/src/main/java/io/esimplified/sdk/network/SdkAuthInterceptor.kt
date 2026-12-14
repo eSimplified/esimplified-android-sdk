@@ -162,7 +162,10 @@ internal class SdkAuthInterceptor(
                 throw outcome.cause
             }
             RefreshOutcome.SessionEnded -> throw SdkError.AuthenticationRequired()
-            RefreshOutcome.AuthRejected -> endSession()
+            RefreshOutcome.AuthRejected -> {
+                lastRefreshFailure = RefreshFailure(from.accessToken, System.nanoTime(), SdkError.AuthenticationRequired())
+                endSession()
+            }
         }
     }
 
@@ -176,7 +179,7 @@ internal class SdkAuthInterceptor(
     }
 
     private fun attemptTokenRefresh(chain: Interceptor.Chain, authState: Auth.Authenticated): RefreshOutcome {
-        tokenRefresher?.let { return refreshWithHook(it) }
+        tokenRefresher?.let { return refreshWithHook(it, authState) }
         if (authState.refreshToken.isEmpty()) {
             SdkLog.e("No refresh token to refresh with — ending the session")
             return RefreshOutcome.AuthRejected
@@ -193,9 +196,12 @@ internal class SdkAuthInterceptor(
             SdkLog.d("Refresh response: ${refreshResponse.code}")
             if (refreshResponse.isSuccessful) {
                 val tokens = parseTokenResponse(refreshResponse)
-                val current = sessionManager.getAuthState() as? Auth.Authenticated
+                val base = sessionManager.getAuthState() as? Auth.Authenticated
                     ?: return RefreshOutcome.SessionEnded
-                val base = current.takeIf { it.refreshToken == authState.refreshToken } ?: authState
+                if (base.user.id != authState.user.id || base.refreshToken != authState.refreshToken) {
+                    SdkLog.w("The session changed during the refresh — discarding its result")
+                    return RefreshOutcome.SessionEnded
+                }
                 val accessToken = tokens.accessToken ?: ""
                 val lifetime = tokens.expiresIn.toLong().coerceIn(0L, MAX_LIFETIME_SECONDS)
                 sessionManager.save(
@@ -227,7 +233,7 @@ internal class SdkAuthInterceptor(
         }
     }
 
-    private fun refreshWithHook(refresher: TokenRefresher): RefreshOutcome {
+    private fun refreshWithHook(refresher: TokenRefresher, authState: Auth.Authenticated): RefreshOutcome {
         val tokens = try {
             runHook(refresher) ?: run {
                 SdkLog.e("Token hook did not return within $hookTimeout — keeping the session")
@@ -248,6 +254,10 @@ internal class SdkAuthInterceptor(
         }
         return try {
             val base = sessionManager.getAuthState() as? Auth.Authenticated ?: return RefreshOutcome.SessionEnded
+            if (base.user.id != authState.user.id) {
+                SdkLog.w("Another customer signed in during the token hook — discarding its tokens")
+                return RefreshOutcome.SessionEnded
+            }
             val lifetime = tokens.expiresInSeconds.coerceIn(0L, MAX_LIFETIME_SECONDS)
             sessionManager.save(
                 base.copy(
@@ -280,11 +290,18 @@ internal class SdkAuthInterceptor(
         val newBuilder = originalRequest.newBuilder()
         newBuilder.header("authorization", "Bearer ${authState.accessToken}")
         newBuilder.applySecurityHeaders()
-        authState.user.preferredCurrency?.takeIf { it.isNotEmpty() }?.let {
-            newBuilder.addHeader("accept-currency", it)
+        val customHeaders = config.customHeadersProvider?.let { provider ->
+            try { provider() } catch (_: Exception) { null }
         }
-        authState.user.preferredLanguage?.takeIf { it.isNotEmpty() }?.let {
-            newBuilder.addHeader("accept-language", it)
+        if (customHeaders?.containsKey("accept-currency") != true) {
+            authState.user.preferredCurrency?.takeIf { it.isNotEmpty() }?.let {
+                newBuilder.addHeader("accept-currency", it)
+            }
+        }
+        if (customHeaders?.containsKey("accept-language") != true) {
+            authState.user.preferredLanguage?.takeIf { it.isNotEmpty() }?.let {
+                newBuilder.addHeader("accept-language", it)
+            }
         }
         return newBuilder.build()
     }
@@ -332,12 +349,11 @@ internal class SdkAuthInterceptor(
         return try {
             json.decodeFromString<GetTokenResponse>(responseBody)
         } catch (e: Exception) {
-            throw IOException("Failed to parse response body: $responseBody", e)
+            throw IOException("The token response could not be read (${e::class.java.simpleName})")
         }
     }
 
-    private fun readBody(response: Response): String? =
-        runCatching { response.body?.string() }.getOrNull()
+    private fun readBody(response: Response): String? = ApiErrorMessage.body(response.body)
 
     private fun Response.carriesApiCode(): Boolean {
         val body = runCatching { peekBody(PEEK_BODY_LIMIT).string() }.getOrNull()

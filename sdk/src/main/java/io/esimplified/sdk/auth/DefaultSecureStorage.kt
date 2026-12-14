@@ -33,10 +33,14 @@ internal interface AllOrNothingSecureStorage {
     fun secureSaveAll(entries: Map<String, String>): Boolean
 }
 
+internal interface FaultReportingSecureStorage {
+    fun secureLoadOrThrow(key: String, default: String): String
+}
+
 internal class DefaultSecureStorage internal constructor(
     private val values: StorageKeyValues,
     private val crypto: StorageCrypto,
-) : SecureStorageProvider, AllOrNothingSecureStorage {
+) : SecureStorageProvider, AllOrNothingSecureStorage, FaultReportingSecureStorage {
 
     private val storedKeys = ConcurrentHashMap<String, String>()
 
@@ -45,6 +49,9 @@ internal class DefaultSecureStorage internal constructor(
     private constructor(opened: Pair<StorageKeyValues, StorageCrypto>) : this(opened.first, opened.second)
 
     override fun secureLoad(key: String, default: String): String = read(key)?.let { decodeAs(it, default) } ?: default
+
+    override fun secureLoadOrThrow(key: String, default: String): String =
+        read(key, throwOnFault = true)?.let { decodeAs(it, default) } ?: default
 
     override fun secureSave(value: String, forKey: String) = write(forKey, encode(value))
 
@@ -81,11 +88,12 @@ internal class DefaultSecureStorage internal constructor(
         write(forKey, encoded)
     }
 
-    private fun read(key: String): String? {
+    private fun read(key: String, throwOnFault: Boolean = false): String? {
         val storedKey = try {
             storedKey(key)
         } catch (e: Exception) {
             SdkLog.e("Failed to load key=$key", e)
+            if (throwOnFault) throw e
             return null
         }
         val sealed = values.getString(storedKey) ?: return null
@@ -97,6 +105,7 @@ internal class DefaultSecureStorage internal constructor(
                 values.remove(storedKey)
             } else {
                 SdkLog.e("Failed to decrypt key=$key; keeping it", e)
+                if (throwOnFault) throw e
             }
             null
         }

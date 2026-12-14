@@ -90,6 +90,24 @@ class SdkAuthInterceptorRefreshFailureTest {
         assertEquals(503, (thrown as SdkError.ApiError).statusCode)
         assertTrue(thrown.message!!.contains("upstream down"))
     }
+
+    @Test
+    fun `a gateway page on the refresh is not the failure message`() {
+        sessionManager.save(authenticated())
+        mockWebServer.enqueue(MockResponse().setResponseCode(401))
+        mockWebServer.enqueue(
+            MockResponse()
+                .setStatus("HTTP/1.1 502 Bad Gateway")
+                .setHeader("Content-Type", "text/html")
+                .setBody("<html><body>gateway-node-7</body></html>")
+        )
+
+        val thrown = execute()
+
+        assertTrue("Expected an ApiError, got $thrown", thrown is SdkError.ApiError)
+        assertEquals(502, (thrown as SdkError.ApiError).statusCode)
+        assertEquals("Bad Gateway", thrown.message)
+    }
     // endregion
 
     // region A refresh the server did reject ends the session

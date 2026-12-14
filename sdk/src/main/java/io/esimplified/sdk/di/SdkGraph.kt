@@ -68,12 +68,15 @@ internal class SdkGraph(
         coerceInputValues = true
     }
 
+    init {
+        runCatching { File(context.cacheDir, RETIRED_HTTP_CACHE_FOLDER).deleteRecursively() }
+    }
+
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(60, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .addInterceptor(SdkAuthInterceptor(sessionManager = sessionManager, config = config, tokenRefresher = tokenRefresher))
-        .cache(okhttp3.Cache(File(context.cacheDir, "esimplified_http_cache"), 10L * 1024 * 1024))
         .apply { if (config.enableLogging) addInterceptor(RedactingHttpLogger()) }
         .build()
 
@@ -102,4 +105,8 @@ internal class SdkGraph(
     val marketingRepository: MarketingRepository = MarketingRepositoryImpl(apiService, cache)
     val localizationRepository: LocalizationRepository = LocalizationRepositoryImpl(apiService, cache)
     val storeReviewRepository: StoreReviewRepository = StoreReviewRepositoryImpl(apiService, cache)
+
+    private companion object {
+        const val RETIRED_HTTP_CACHE_FOLDER = "esimplified_http_cache"
+    }
 }

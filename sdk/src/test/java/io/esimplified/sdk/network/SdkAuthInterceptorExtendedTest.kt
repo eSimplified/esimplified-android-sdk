@@ -114,6 +114,30 @@ class SdkAuthInterceptorExtendedTest {
     }
 
     @Test
+    fun `the retry after a refresh sends the provider's accept-currency and accept-language once`() {
+        sessionManager.save(authenticated(accessToken = "stale", preferredCurrency = "USD", preferredLanguage = "en"))
+        mockWebServer.enqueue(MockResponse().setResponseCode(401))
+        mockWebServer.enqueue(
+            MockResponse().setBody("""{"access_token":"fresh","refresh_token":"ref-2","expires_in":3600}""")
+        )
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val client = buildClient(customHeaders = {
+            mapOf("accept-currency" to "OMR", "accept-language" to "ar")
+        })
+
+        client.newCall(Request.Builder().url(mockWebServer.url("/api/x")).build()).execute().close()
+        val first = mockWebServer.takeRequest()
+        mockWebServer.takeRequest()
+        val retried = mockWebServer.takeRequest()
+
+        assertEquals("first attempt", listOf("OMR"), first.headers.values("accept-currency"))
+        assertEquals("first attempt", listOf("ar"), first.headers.values("accept-language"))
+        assertEquals("Bearer fresh", retried.getHeader("authorization"))
+        assertEquals("retry", listOf("OMR"), retried.headers.values("accept-currency"))
+        assertEquals("retry", listOf("ar"), retried.headers.values("accept-language"))
+    }
+
+    @Test
     fun `customHeadersProvider exception is silently ignored`() {
         mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         val client = buildClient(customHeaders = {

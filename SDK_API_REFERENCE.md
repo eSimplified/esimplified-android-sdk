@@ -401,6 +401,8 @@ When the hook is set:
 - Every renewal calls `refreshTokens()` instead of `POST auth/token/`: the one before a request when the token is close to expiry, and the one after a 401, or a 403 with no `code`.
 - The SDK saves the returned tokens through the `SessionManager`, with an expiry of now plus `expiresInSeconds`, and keeps the signed-in customer. It then sends the request with the new access token. A request that got a 401 or 403 is retried once. `expiresInSeconds` must be the token's real lifetime: the SDK uses it to decide when to renew next. A value below zero is treated as zero, and the token is renewed before the next request.
 - If `refreshTokens()` throws, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` once and the request fails with `SdkError.AuthenticationRequired`.
+- A hook that is cancelled is not a rejection. If `refreshTokens()` throws a `CancellationException` (for example its own `withTimeout` ran out), the session is **kept**, `onAuthenticationFailed()` is not called, the request fails with `SdkError.Unknown`, and the next request calls the hook again. The 60-second limit below ends the same way.
+- Tokens that come back after another customer has signed in are discarded: nothing is saved, `onAuthenticationFailed()` is not called, and the request that was waiting fails with `SdkError.AuthenticationRequired`. The same holds when the customer signed out in the meantime.
 - Requests that need a renewal at the same time share one `refreshTokens()` call, whether it succeeds or fails. Requests that were waiting on a failed call fail with it; they do not call the hook again.
 - The hook runs on a background thread (`Dispatchers.IO`), never on the main thread. The OkHttp thread sending the request waits for it, and so does every other request that needs a renewal.
 - Do not call an `EsimplifiedSdk` repository from the hook. Such a call can need a renewal itself, and would then wait for the hook that is making it. Call your own backend with your own HTTP client.
@@ -664,7 +666,7 @@ A `403` whose body carries a `code` (for example `phone_verification_required` o
 
 `VouchersRepository`'s methods (`redeemVoucher`, `previewGiftCard`, `redeemGiftCard`) return their response directly and throw an `SdkError` on failure, like every other repository call.
 
-Every API rejection a repository raises is an `SdkError.ApiError` whose `message` is the backend's error text, parsed out of the response body and carried verbatim. Every other `SdkError` means the SDK itself failed and its message belongs in your logs, not on screen. Branch on the type rather than on the message:
+Every API rejection a repository raises is an `SdkError.ApiError` whose `message` is the backend's error text, parsed out of the response body and carried verbatim. When the answer is an HTML page (from a gateway or a firewall, not the backend), `message` is the HTTP status text or the SDK's own fallback text, never the page. Every other `SdkError` means the SDK itself failed and its message belongs in your logs, not on screen. Branch on the type rather than on the message:
 
 ```kotlin
 val text = when (error) {
@@ -692,7 +694,7 @@ Cache control:
 - `repository.invalidateCache()` — `suspend`, on every cached repository; drops just that repository's entries.
 - `SdkConfig(enableCaching = false)` — gives every entry a zero TTL, so every read goes to the network. Per-call `cacheTTL` arguments still apply when caching is on.
 
-The cache lives in memory for the life of the process. Nothing is written to disk, so a cold start always goes to the network.
+The cache lives in memory for the life of the process. Nothing is written to disk, so a cold start always goes to the network. Up to 4.x the SDK also kept an OkHttp HTTP cache in `cacheDir/esimplified_http_cache`; 5.0.0 has no HTTP cache and deletes that folder the first time a repository is used.
 
 How a failure reaches you is the same for every cached read. The plain read gives you the newest data, or the cached copy if the refresh fails, and throws an `SdkError` only when there is no data. The `…Result` twin never throws: it gives you `value`, `isStale` and `failure`. See [Error handling](#7-error-handling).
 
@@ -875,6 +877,8 @@ Leaving the parameter out lets the API decide by tenant; `false` states the choi
 Cached: `ORDERS_LIST_TTL` = 10 min, `ORDER_DETAIL_TTL` = 5 min. `SETTLEMENT_INTERVAL` = 3 s, `SETTLEMENT_TIMEOUT` = 120 s. `…Result` twins: `getOrderHistoryResult`, `getOrderDetailsResult`, `getOrdersPageResult`.
 
 `getOrderDetails` retries an order still in `pending` status up to 5 times, one second apart, before returning it.
+
+`awaitSettlement` throws `IllegalArgumentException` when `interval` is zero or negative. That is a programming error, and the one case where a repository method throws something other than an `SdkError`.
 
 `awaitSettlement` has a default body that polls `getOrderDetailsResult` against a real-time deadline. A test fake that never settles will spin for the real timeout under `runTest`; override it in the fake or pass a short `timeout`. The shipped implementation reads the same `api/v2/customer/orders/{uuid}` endpoint decoded into a light status shape, reads the full order and caches it under `ORDER_DETAIL_TTL` only once it is fulfilled, and bounds each request by the time remaining, never below one `interval`, so the call returns in about `timeout` plus two intervals at most (a probe at the floor can be followed by a detail fetch at the floor).
 

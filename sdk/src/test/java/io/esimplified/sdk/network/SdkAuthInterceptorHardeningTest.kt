@@ -1,6 +1,8 @@
 package io.esimplified.sdk.network
 
 import io.esimplified.sdk.SdkConfig
+import io.esimplified.sdk.SdkLog
+import io.esimplified.sdk.SdkLogger
 import io.esimplified.sdk.auth.Auth
 import io.esimplified.sdk.auth.DefaultSessionManager
 import io.esimplified.sdk.auth.RefreshedTokens
@@ -9,6 +11,7 @@ import io.esimplified.sdk.auth.TokenRefresher
 import io.esimplified.sdk.fake.FakeSecureStorage
 import io.esimplified.sdk.model.Customer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.Dispatcher
@@ -37,6 +40,7 @@ class SdkAuthInterceptorHardeningTest {
     private class CountingSessionManager(private val delegate: SessionManager) : SessionManager by delegate {
         val authenticationFailures = AtomicInteger(0)
         var failOnSave: RuntimeException? = null
+        var keepsSessionOnFailure = false
 
         override fun save(auth: Auth) {
             if (auth is Auth.Authenticated) failOnSave?.let { throw it }
@@ -45,7 +49,7 @@ class SdkAuthInterceptorHardeningTest {
 
         override fun onAuthenticationFailed() {
             authenticationFailures.incrementAndGet()
-            delegate.onAuthenticationFailed()
+            if (!keepsSessionOnFailure) delegate.onAuthenticationFailed()
         }
     }
 
@@ -64,6 +68,7 @@ class SdkAuthInterceptorHardeningTest {
     @After
     fun teardown() {
         mockWebServer.shutdown()
+        SdkLog.resetForTesting()
     }
 
     // region Requests waiting on a failed renewal
@@ -131,6 +136,124 @@ class SdkAuthInterceptorHardeningTest {
         assertTrue("Waited $elapsedMillis ms", elapsedMillis < 1_500)
         assertTrue(sessionManager.isAuthenticated())
     }
+
+    @Test
+    fun `requests waiting on a rejected refresh do not send it again when the app keeps the session`() {
+        sessionManager.keepsSessionOnFailure = true
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never", refreshCode = 400, refreshDelayMillis = 300)
+
+        val outcomes = executeConcurrently(clientWith(null), threads = 5)
+
+        assertEquals(5, outcomes.count { it is SdkError.AuthenticationRequired })
+        assertEquals(
+            "refresh requests=1 onAuthenticationFailed=1",
+            "refresh requests=${refreshRequests.get()} onAuthenticationFailed=${sessionManager.authenticationFailures.get()}",
+        )
+    }
+
+    @Test
+    fun `requests waiting on a hook that fails do not call it again when the app keeps the session`() {
+        sessionManager.keepsSessionOnFailure = true
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val failing = hook {
+            delay(300)
+            throw IOException("partner backend unreachable")
+        }
+
+        val outcomes = executeConcurrently(clientWith(failing), threads = 5)
+
+        assertEquals(5, outcomes.count { it is SdkError.AuthenticationRequired })
+        assertEquals(
+            "hook calls=1 onAuthenticationFailed=1",
+            "hook calls=${hookCalls.get()} onAuthenticationFailed=${sessionManager.authenticationFailures.get()}",
+        )
+    }
+    // endregion
+
+    // region A renewal that returns after the session changed
+    @Test
+    fun `a refresh that returns after another customer signed in is not saved`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        val held = holdRefresh()
+
+        val thrown = executeWhile(clientWith(null), held) {
+            sessionManager.save(Auth.Unauthenticated)
+            sessionManager.save(otherCustomer())
+        }
+
+        assertEquals("user-b|b-access|b-refresh", savedSession())
+        assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `a refresh that returns after the same customer signed in again is not saved`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        val held = holdRefresh()
+
+        val thrown = executeWhile(clientWith(null), held) {
+            sessionManager.save(
+                authenticated(expiresInSeconds = 3600).copy(accessToken = "new-access", refreshToken = "new-refresh")
+            )
+        }
+
+        assertEquals("user-123|new-access|new-refresh", savedSession())
+        assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `a refresh that returns after sign-out is not saved`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        val held = holdRefresh()
+
+        val thrown = executeWhile(clientWith(null), held) { sessionManager.save(Auth.Unauthenticated) }
+
+        assertFalse(sessionManager.isAuthenticated())
+        assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `hook tokens that arrive after another customer signed in are not saved`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val held = HeldRenewal()
+        val late = hook {
+            held.started.countDown()
+            held.release.await(10, TimeUnit.SECONDS)
+            RefreshedTokens("a-refreshed", "a-refresh-2", 3600)
+        }
+
+        val thrown = executeWhile(clientWith(late), held) {
+            sessionManager.save(Auth.Unauthenticated)
+            sessionManager.save(otherCustomer())
+        }
+
+        assertEquals("user-b|b-access|b-refresh", savedSession())
+        assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `hook tokens that arrive after sign-out are not saved`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val held = HeldRenewal()
+        val late = hook {
+            held.started.countDown()
+            held.release.await(10, TimeUnit.SECONDS)
+            RefreshedTokens("a-refreshed", "a-refresh-2", 3600)
+        }
+
+        val thrown = executeWhile(clientWith(late), held) { sessionManager.save(Auth.Unauthenticated) }
+
+        assertFalse(sessionManager.isAuthenticated())
+        assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
     // endregion
 
     // region Hook timeout
@@ -150,6 +273,25 @@ class SdkAuthInterceptorHardeningTest {
         assertTrue("Expected an IOException, got $thrown", thrown is IOException)
         assertFalse(thrown is SdkError.AuthenticationRequired)
         assertTrue("Waited $elapsedMillis ms", elapsedMillis < 5_000)
+        assertTrue(sessionManager.isAuthenticated())
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `a hook that gives up through its own timeout keeps the session`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val givingUp = hook {
+            withTimeout(50) {
+                delay(60_000)
+                RefreshedTokens("late", "late", 3600)
+            }
+        }
+
+        val thrown = runCatching { execute(clientWith(givingUp)) }.exceptionOrNull()
+
+        assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+        assertFalse(thrown is SdkError.AuthenticationRequired)
         assertTrue(sessionManager.isAuthenticated())
         assertEquals(0, sessionManager.authenticationFailures.get())
     }
@@ -235,6 +377,47 @@ class SdkAuthInterceptorHardeningTest {
 
         assertTrue("Expected an IOException, got $thrown", thrown is IOException)
     }
+    // endregion
+
+    // region A token response that cannot be read
+    @Test
+    fun `a token response with a missing field is not repeated in the failure or the log`() {
+        assertTokenResponseIsNotRepeated(
+            """{"access_token":"SECRET-NEW-ACCESS","refresh_token":"SECRET-NEW-REFRESH","expires_in":3600,"user":{"email":"private@example.com"}}"""
+        )
+    }
+
+    @Test
+    fun `a token response that is cut off is not repeated in the failure or the log`() {
+        assertTokenResponseIsNotRepeated(
+            """{"access_token":"SECRET-NEW-ACCESS","refresh_token":"SECRET-NEW-REFRESH","user":{"email":"private@example.com""""
+        )
+    }
+
+    private fun assertTokenResponseIsNotRepeated(tokenResponse: String) {
+        val logged = ConcurrentLinkedQueue<String>()
+        SdkLog.delegate = SdkLogger { _, message, throwable -> logged.add(message + " " + throwable.withCauses()) }
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path.orEmpty().contains("auth/token")) MockResponse().setBody(tokenResponse)
+                else MockResponse().setResponseCode(401)
+        }
+
+        val thrown = runCatching { execute(clientWith(null)) }.exceptionOrNull()
+
+        assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+        val seen = thrown.withCauses() + logged.joinToString(" ")
+        assertEquals(
+            "access token=false refresh token=false email=false",
+            "access token=${"SECRET-NEW-ACCESS" in seen} refresh token=${"SECRET-NEW-REFRESH" in seen}" +
+                " email=${"private@example.com" in seen}",
+        )
+        assertTrue(sessionManager.isAuthenticated())
+    }
+
+    private fun Throwable?.withCauses(): String =
+        generateSequence(this) { it.cause }.take(8).joinToString(" ") { it.toString() }
     // endregion
 
     // region Short-lived tokens
@@ -351,6 +534,50 @@ class SdkAuthInterceptorHardeningTest {
         pool.awaitTermination(20, TimeUnit.SECONDS)
         return outcomes.map { it.exceptionOrNull() }
     }
+
+    private class HeldRenewal {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+    }
+
+    private fun holdRefresh(): HeldRenewal {
+        val held = HeldRenewal()
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!request.path.orEmpty().contains("auth/token")) return MockResponse().setResponseCode(401)
+                refreshRequests.incrementAndGet()
+                held.started.countDown()
+                held.release.await(10, TimeUnit.SECONDS)
+                return MockResponse().setBody(
+                    """{"access_token":"a-refreshed","refresh_token":"a-refresh-2","expires_in":3600}"""
+                )
+            }
+        }
+        return held
+    }
+
+    private fun executeWhile(client: OkHttpClient, held: HeldRenewal, change: () -> Unit): Throwable? {
+        val pool = Executors.newSingleThreadExecutor()
+        val outcome = pool.submit<Throwable?> { runCatching { execute(client) }.exceptionOrNull() }
+        assertTrue("The renewal never started", held.started.await(10, TimeUnit.SECONDS))
+        change()
+        held.release.countDown()
+        val thrown = outcome.get(20, TimeUnit.SECONDS)
+        pool.shutdown()
+        return thrown
+    }
+
+    private fun savedSession(): String {
+        val saved = sessionManager.getAuthState() as? Auth.Authenticated ?: return "signed out"
+        return "${saved.user.id}|${saved.accessToken}|${saved.refreshToken}"
+    }
+
+    private fun otherCustomer() = Auth.Authenticated(
+        user = Customer(id = "user-b", email = "b@example.com"),
+        expires = LocalDateTime.now().plusSeconds(3600),
+        accessToken = "b-access",
+        refreshToken = "b-refresh",
+    )
 
     private fun authenticated(expiresInSeconds: Long) = Auth.Authenticated(
         user = Customer(id = "user-123", email = "test@example.com"),

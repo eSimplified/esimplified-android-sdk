@@ -31,11 +31,15 @@ class DefaultSecureStorageTest {
         private val hmac = KeyGenerator.getInstance("HmacSHA256").generateKey()
 
         var hashCalls = 0
+        var decryptCalls = 0
         var decryptFailure: Exception? = null
         var encryptsBeforeFailure: Int? = null
+        var failingHashCall: Int? = null
+        var failingDecryptCall: Int? = null
 
         override fun hashKey(key: String): String {
             hashCalls++
+            if (hashCalls == failingHashCall) throw ProviderException("Keystore busy")
             val mac = Mac.getInstance("HmacSHA256").apply { init(hmac) }
             return Base64.getUrlEncoder().encodeToString(mac.doFinal(key.toByteArray()))
         }
@@ -51,7 +55,9 @@ class DefaultSecureStorageTest {
         }
 
         override fun decrypt(sealed: ByteArray, associatedData: ByteArray): ByteArray {
+            decryptCalls++
             decryptFailure?.let { throw it }
+            if (decryptCalls == failingDecryptCall) throw ProviderException("Keystore busy")
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, aes, GCMParameterSpec(128, sealed, 0, 12))
             cipher.updateAAD(associatedData)
@@ -184,6 +190,55 @@ class DefaultSecureStorageTest {
         assertEquals("access-a", restored.accessToken)
         assertEquals("refresh-a", restored.refreshToken)
         assertEquals(14, values.entries.size)
+    }
+
+    @Test
+    fun `a Keystore failure on one value while restoring signs out for this launch and keeps the stored session`() {
+        DefaultSessionManager(storage).save(session("user-a", "access-a", "refresh-a"))
+        val stored = values.entries.toMap()
+
+        crypto.failingDecryptCall = crypto.decryptCalls + 2
+        val duringFailure = DefaultSessionManager(storage).getAuthState()
+        crypto.failingDecryptCall = null
+
+        assertEquals("signed out", described(duringFailure))
+        assertEquals(stored, values.entries)
+        val nextLaunch = DefaultSessionManager(storage).getAuthState() as Auth.Authenticated
+        assertEquals("user-a", nextLaunch.user.id)
+        assertEquals("access-a", nextLaunch.accessToken)
+        assertEquals("refresh-a", nextLaunch.refreshToken)
+    }
+
+    @Test
+    fun `a Keystore failure on one key name while restoring signs out for this launch and keeps the stored session`() {
+        DefaultSessionManager(storage).save(session("user-a", "access-a", "refresh-a"))
+        val stored = values.entries.toMap()
+
+        crypto.failingHashCall = crypto.hashCalls + 2
+        val duringFailure = DefaultSessionManager(DefaultSecureStorage(values, crypto)).getAuthState()
+        crypto.failingHashCall = null
+
+        assertEquals("signed out", described(duringFailure))
+        assertEquals(stored, values.entries)
+        val nextLaunch = DefaultSessionManager(DefaultSecureStorage(values, crypto)).getAuthState() as Auth.Authenticated
+        assertEquals("refresh-a", nextLaunch.refreshToken)
+    }
+
+    @Test
+    fun `a value the Keystore cannot authenticate is still removed while restoring`() {
+        DefaultSessionManager(storage).save(session("user-a", "access-a", "refresh-a"))
+        val keys = values.entries.keys.toList()
+        values.entries[keys[0]] = values.entries.getValue(keys[1])
+
+        DefaultSessionManager(storage)
+
+        assertNull(values.entries[keys[0]])
+        assertEquals(13, values.entries.size)
+    }
+
+    private fun described(auth: Auth): String = when (auth) {
+        is Auth.Authenticated -> "signed in as ${auth.user.id} with refresh token '${auth.refreshToken}'"
+        Auth.Unauthenticated -> "signed out"
     }
 
     private fun session(userId: String, accessToken: String, refreshToken: String) = Auth.Authenticated(

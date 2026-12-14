@@ -8,6 +8,7 @@ import io.esimplified.sdk.auth.Auth
 import io.esimplified.sdk.auth.DefaultSessionManager
 import io.esimplified.sdk.auth.SessionManager
 import io.esimplified.sdk.auth.cacheOwner
+import io.esimplified.sdk.di.SdkGraph
 import io.esimplified.sdk.fake.FakeSecureStorage
 import io.esimplified.sdk.model.Customer
 import io.esimplified.sdk.network.ApiService
@@ -20,6 +21,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import retrofit2.Retrofit
@@ -160,6 +163,61 @@ class SessionScopedCacheTest {
 
         assertNull(EsimplifiedSdk.cache.getExpired<String>(ESIMS_KEY))
     }
+    // endregion
+
+    // region Nothing a customer fetched is written to disk
+    @Test
+    fun `a response the server lets clients cache is not written to disk`() {
+        val context = testContext()
+        repeat(2) {
+            enqueue(
+                MockResponse()
+                    .setHeader("ETag", "\"v1\"")
+                    .setHeader("Vary", "Accept, Authorization")
+                    .setBody("""{"customer_id":"user-a","first_name":"ONLY-FOR-USER-A"}""")
+            )
+        }
+        session.save(authenticated("user-a", accessToken = "access-of-user-a"))
+        val config = SdkConfig.forTesting(server!!.url("/").toString().trimEnd('/'))
+        val graph = SdkGraph(context, config, session, FakeSecureStorage(), cache, null)
+
+        val profile = runBlocking { graph.userRepository.fetchProfile() }
+
+        assertEquals("ONLY-FOR-USER-A", profile.firstName)
+        assertEquals(
+            "access token on disk=false response on disk=false",
+            "access token on disk=${context.cacheDir.holds("access-of-user-a")}" +
+                " response on disk=${context.cacheDir.holds("ONLY-FOR-USER-A")}",
+        )
+    }
+
+    @Test
+    fun `an http cache left by an earlier version is deleted when the SDK starts`() {
+        val context = testContext()
+        val left = File(context.cacheDir, "esimplified_http_cache").apply { mkdirs() }
+        File(left, "journal").writeText("libcore.io.DiskLruCache")
+        File(left, "0a1b2c.1").writeText("esims of an earlier customer")
+
+        SdkGraph(context, SdkConfig.forTesting("http://localhost"), session, FakeSecureStorage(), cache, null)
+
+        assertFalse(left.exists())
+    }
+
+    @Test
+    fun `a cache folder that cannot be reached does not stop the SDK from starting`() {
+        val context = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getCacheDir(): File = throw SecurityException("no cache folder")
+            override fun getApplicationInfo(): ApplicationInfo = ApplicationInfo()
+        }
+
+        val graph = SdkGraph(context, SdkConfig.forTesting("http://localhost"), session, FakeSecureStorage(), cache, null)
+
+        assertNotNull(graph.userRepository)
+    }
+
+    private fun File.holds(text: String): Boolean =
+        walkTopDown().filter { it.isFile }.any { text in it.readText(Charsets.ISO_8859_1) }
     // endregion
 
     private val testConfig = SdkConfig(

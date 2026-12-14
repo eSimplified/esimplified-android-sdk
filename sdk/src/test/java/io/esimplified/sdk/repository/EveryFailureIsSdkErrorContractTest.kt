@@ -280,6 +280,31 @@ class EveryFailureIsSdkErrorContractTest {
     }
 
     @Test
+    fun `on HTTP 500 with an empty body every method fails with ApiError 500`() {
+        val baseUrl = serve(MockResponse().setResponseCode(500))
+
+        val violations = violations(baseUrl) { it is SdkError.ApiError && it.statusCode == 500 }
+
+        assertEquals(emptyList<String>(), violations)
+    }
+
+    @Test
+    fun `on a gateway's html page every method fails with ApiError 502 and does not repeat the page`() {
+        val baseUrl = serve(
+            MockResponse()
+                .setResponseCode(502)
+                .setHeader("Content-Type", "text/html")
+                .setBody("<html><head><title>502 Bad Gateway</title></head><body>gateway-node-7</body></html>")
+        )
+
+        val violations = violations(baseUrl) {
+            it is SdkError.ApiError && it.statusCode == 502 && !it.message.orEmpty().contains("gateway-node-7")
+        }
+
+        assertEquals(emptyList<String>(), violations)
+    }
+
+    @Test
     fun `on malformed JSON every decoding method fails with DecodingError`() {
         val baseUrl = serve(
             MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody("not json")

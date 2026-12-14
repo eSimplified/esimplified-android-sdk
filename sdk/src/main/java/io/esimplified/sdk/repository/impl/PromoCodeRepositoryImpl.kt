@@ -8,6 +8,7 @@ import io.esimplified.sdk.network.ApiErrorMessage
 import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.repository.apiRead
 import io.esimplified.sdk.repository.apiRejection
+import io.esimplified.sdk.repository.asApiError
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 
@@ -19,10 +20,10 @@ internal class PromoCodeRepositoryImpl(
     // region Promo Codes
     override suspend fun addPromoCode(code: String): CheckoutCouponResponse = apiRead {
         val generalResponse = apiService.addCheckoutCoupon(CheckoutCouponRequest(code = code))
-        val errorBody = generalResponse.errorBody()?.string()
+        val errorBody = ApiErrorMessage.body(generalResponse.errorBody())
         val response = generalResponse.body()
-            ?: errorBody?.let { json.decodeFromString<CheckoutCouponResponse>(it) }
-            ?: throw HttpException(generalResponse)
+            ?: errorBody?.let { runCatching { json.decodeFromString<CheckoutCouponResponse>(it) }.getOrNull() }
+            ?: throw HttpException(generalResponse).asApiError(body = errorBody)
 
         if (response.detail != null && !response.valid) {
             throw apiRejection(

@@ -52,7 +52,7 @@ Not covered: the SDK does not install eSIM profiles, render any UI, confirm Stri
 
 ### Manifest
 
-The SDK's own manifest does not declare any permission, so the `INTERNET` permission must come from your app. Without it Android refuses the socket and every call fails with a `SecurityException` — which reaches you as `SdkError.Unknown` on a `…Result` read, and is thrown on a plain read:
+The SDK's own manifest does not declare any permission, so the `INTERNET` permission must come from your app. Without it Android refuses the socket with a `SecurityException`. The call fails with `SdkError.Unknown`, thrown from a plain read and reported as `failure` on a `…Result` read. OkHttp also rethrows the `SecurityException` on its own background thread, where nothing catches it, and Android ends the process on an uncaught exception, so declare the permission:
 
 ```xml
 <!-- AndroidManifest.xml (app) -->
@@ -524,7 +524,9 @@ In 5.0.0 these plain reads throw when there is no data, where 4.x returned `null
 | `Unknown(cause)` | Anything else |
 
 Every API rejection a repository raises is an `ApiError`, and its `message` is safe to put in front of a
-customer — it is the text the backend sent, with no status code or class name wrapped around it. Every other
+customer — it is the text the backend sent, with no status code or class name wrapped around it. When the
+answer is an HTML page (from a gateway or a firewall, not the backend), `message` is the HTTP status text
+or the SDK's own fallback text, never the page. Every other
 case means the SDK itself failed, and its message is for your logs. That is the whole test a screen needs:
 
 ```kotlin
@@ -873,7 +875,7 @@ try {
 }
 ```
 
-A value the Keystore can no longer authenticate is removed and read as missing. A Keystore that fails for another reason leaves the stored value in place and the read returns its default, so a passing fault does not sign the customer out for good. The default `SessionManager` writes a session's values together: if one of them cannot be encrypted, none is written and the previously stored session stays complete.
+A value the Keystore can no longer authenticate is removed and read as missing. A Keystore that fails for another reason leaves the stored value in place and the read returns its default, so a passing fault does not sign the customer out for good. If that happens while the default `SessionManager` restores the session at start-up, the customer is signed out for that launch only: nothing stored is changed, and the next launch reads the session again. The default `SessionManager` writes a session's values together: if one of them cannot be encrypted, none is written and the previously stored session stays complete.
 
 **5.0.0 signs users out once.** Up to 4.x the default storage was AndroidX `EncryptedSharedPreferences`. 5.0.0 deletes that file on start and carries nothing over, so an app that relies on the default storage asks its customer to sign in again after the update. Apps that pass their own `storageProvider` are not affected.
 
@@ -892,7 +894,9 @@ The SDK's internal OkHttp interceptor handles token refresh transparently:
 
 Point 4 is a behaviour change in 2.0. Before, any non-2xx refresh response ended the session, so a brief server-side blip signed users out.
 
-Requests that need a renewal at the same time share one. If that renewal fails, the requests that were waiting fail with it rather than trying again, and `SessionManager.onAuthenticationFailed()` runs once.
+Requests that need a renewal at the same time share one. If that renewal fails, the requests that were waiting fail with it rather than trying again, and `SessionManager.onAuthenticationFailed()` runs once. That holds for your own `SessionManager` too, including one that keeps the session in `onAuthenticationFailed()`.
+
+A renewal that finishes after the session changed is discarded. If the customer signed out or another customer signed in while the renewal was on its way, the SDK saves nothing, does not call `onAuthenticationFailed()`, and the request that was waiting fails with `SdkError.AuthenticationRequired`. The SDK's own refresh is discarded the same way when a new sign-in replaced the refresh token it was sent with.
 
 `AuthRepository.loginWithRefreshToken` follows points 3 and 4 as well.
 
@@ -924,6 +928,8 @@ EsimplifiedSdk.initialize(
 
 - The SDK saves the returned tokens through the `SessionManager`, with an expiry of now plus `expiresInSeconds`, keeps the signed-in customer, and retries the request once. `expiresInSeconds` must be the token's real lifetime: the SDK uses it to decide when to renew next. A value below zero is treated as zero, and the token is renewed before the next request.
 - If `refreshTokens()` throws, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` once and the request fails with `SdkError.AuthenticationRequired`.
+- A hook that is cancelled is not a rejection. If `refreshTokens()` throws a `CancellationException` (for example its own `withTimeout` ran out), the session is **kept**, `onAuthenticationFailed()` is not called, the request fails with `SdkError.Unknown`, and the next request calls the hook again. The 60-second limit below ends the same way.
+- Tokens that come back after another customer has signed in are discarded: nothing is saved, `onAuthenticationFailed()` is not called, and the request that was waiting fails with `SdkError.AuthenticationRequired`. The same holds when the customer signed out in the meantime.
 - Requests that need a renewal at the same time share one `refreshTokens()` call, whether it succeeds or fails. Requests that were waiting on a failed call fail with it; they do not call the hook again.
 - The hook runs on a background thread (`Dispatchers.IO`), never on the main thread. The OkHttp thread sending the request waits for it, and so does every other request that needs a renewal.
 - Do not call an `EsimplifiedSdk` repository from the hook. Such a call can need a renewal itself, and would then wait for the hook that is making it. Call your own backend with your own HTTP client.
@@ -974,6 +980,8 @@ EsimplifiedSdk.authRepository.logout()
 ```
 
 Saves `Auth.Unauthenticated` through the `SessionManager` (the default one clears the stored tokens and user data), and drops every cached read so the next user on the device cannot be served the previous user's eSIMs or orders. The cache is emptied the same way when a session ends for any other reason, and when a session is saved for a different customer.
+
+The SDK keeps responses in memory only. Up to 4.x it also kept an OkHttp HTTP cache in `cacheDir/esimplified_http_cache`, which outlived a logout. 5.0.0 has no HTTP cache and deletes that folder the first time a repository is used.
 
 You no longer need to call `EsimplifiedSdk.clearAllCaches()` alongside it; leaving an existing call in place is harmless.
 
@@ -1381,6 +1389,8 @@ SmartPay is Bank Muscat's hosted card page. The customer pays in a browser, not 
 | `Fulfilled(order)` | The order has a non-empty `iccid` and its `payment_status` is `success` (its `order_status` is `success` when `payment_status` is absent or blank) |
 | `Failed(order)` | `payment_status` or `order_status` is `failed`, `cancelled`, `canceled`, `declined` or `expired`, compared trimmed and lowercased. `order` is `null` when the full order could not be read (decode failure, request failure or timeout) |
 | `Pending` | The outcome is unknown |
+
+`interval` must be greater than zero. A zero or negative `interval` throws `IllegalArgumentException` straight away: it is a programming error, and the one case where a repository method throws something other than an `SdkError`.
 
 `Pending` does not mean the customer did not pay. It means the SDK stopped without an answer: the timeout elapsed or every check failed. Cancelling the calling coroutine cancels the wait as usual (`CancellationException`); no settlement is returned. Show a "we are confirming your payment" state and let the customer check their orders later; do not tell them the payment failed.
 

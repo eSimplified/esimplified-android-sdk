@@ -29,17 +29,18 @@ internal class UserRepositoryImpl(
 
     // region Profile
     override suspend fun fetchProfile(): Customer = apiRead {
-        if (sessionManager.getAuthState() !is Auth.Authenticated) {
-            throw SdkError.AuthenticationRequired()
-        }
-        val user = mergedWithSessionUser(withLoyaltyProvider(apiService.getUser()))
-        saveUserOnCurrentSession(user)
+        val customerId = sessionCustomerId() ?: throw SdkError.AuthenticationRequired()
+        val user = mergedWithSessionUser(withLoyaltyProvider(apiService.getUser()), customerId)
+        saveUserOnCurrentSession(user, customerId)
         user
     }
 
-    private fun mergedWithSessionUser(user: Customer): Customer {
+    private fun sessionCustomerId(): String? =
+        (sessionManager.getAuthState() as? Auth.Authenticated)?.user?.id
+
+    private fun mergedWithSessionUser(user: Customer, customerId: String): Customer {
         val currentAuth = sessionManager.getAuthState()
-        if (currentAuth !is Auth.Authenticated) {
+        if (currentAuth !is Auth.Authenticated || currentAuth.user.id != customerId) {
             return user
         }
         return user.copy(
@@ -58,9 +59,9 @@ internal class UserRepositoryImpl(
         }
     }
 
-    private fun saveUserOnCurrentSession(user: Customer) {
+    private fun saveUserOnCurrentSession(user: Customer, customerId: String?) {
         val currentAuth = sessionManager.getAuthState()
-        if (currentAuth is Auth.Authenticated && currentAuth.user != user) {
+        if (currentAuth is Auth.Authenticated && currentAuth.user.id == customerId && currentAuth.user != user) {
             sessionManager.save(currentAuth.copy(user = user))
         }
     }
@@ -84,6 +85,7 @@ internal class UserRepositoryImpl(
         preferredLanguage: String?,
         preferredCurrency: String?
     ): Customer = apiRead {
+        val customerId = sessionCustomerId()
         val response = apiService.updatePreferences(
             UpdateCustomerPreferencesRequest(
                 preferredLanguage = preferredLanguage,
@@ -97,12 +99,12 @@ internal class UserRepositoryImpl(
                 preferredLanguage = preferredLanguage ?: refreshed.preferredLanguage,
                 preferredCurrency = preferredCurrency ?: refreshed.preferredCurrency
             )
-            saveUserOnCurrentSession(reconciled)
+            saveUserOnCurrentSession(reconciled, customerId)
             return@apiRead reconciled
         }
 
         val snapshot = sessionManager.getAuthState()
-        if (snapshot is Auth.Authenticated) {
+        if (snapshot is Auth.Authenticated && snapshot.user.id == customerId) {
             sessionManager.save(
                 snapshot.copy(
                     user = snapshot.user.copy(
@@ -124,6 +126,7 @@ internal class UserRepositoryImpl(
         password: String?,
     ): ProfileResponse = apiRead {
         try {
+            val customerId = sessionCustomerId()
             val userEmail = (sessionManager.getAuthState() as? Auth.Authenticated)?.user?.email.orEmpty()
             val fullName = listOfNotNull(firstName, lastName)
                 .joinToString(" ")
@@ -156,13 +159,14 @@ internal class UserRepositoryImpl(
                         lastName = lastName ?: refreshed.lastName,
                         fullName = fullName ?: refreshed.fullName,
                         phoneNumber = phoneNumber.orNullIfBlank() ?: refreshed.phoneNumber,
-                    )
+                    ),
+                    customerId,
                 )
                 return@apiRead response
             }
 
             val snapshot = sessionManager.getAuthState()
-            if (snapshot is Auth.Authenticated) {
+            if (snapshot is Auth.Authenticated && snapshot.user.id == customerId) {
                 sessionManager.save(
                     snapshot.copy(
                         user = snapshot.user.copy(

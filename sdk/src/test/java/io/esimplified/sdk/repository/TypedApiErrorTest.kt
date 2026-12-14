@@ -117,15 +117,54 @@ class TypedApiErrorTest {
     }
 
     @Test
-    fun `an http failure with a body that is not json still carries a message`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(502).setBody("<html>bad gateway</html>"))
+    fun `an http failure with an html page carries the status text and not the page`() = runTest {
+        mockWebServer.enqueue(
+            MockResponse().setStatus("HTTP/1.1 502 Bad Gateway").setBody("<html>the gateway's own page</html>")
+        )
 
         val failure = runCatching {
             NotificationRepositoryImpl(apiService).getSettings()
         }.exceptionOrNull()
 
         assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
-        assertTrue("Expected a non-empty message", failure!!.message!!.isNotEmpty())
+        assertEquals(502, (failure as SdkError.ApiError).statusCode)
+        assertEquals("Bad Gateway", failure.message)
+    }
+
+    @Test
+    fun `an http failure served as text html carries the status text even when it does not start with a tag`() = runTest {
+        mockWebServer.enqueue(
+            MockResponse()
+                .setStatus("HTTP/1.1 502 Bad Gateway")
+                .setHeader("Content-Type", "text/html; charset=utf-8")
+                .setBody("upstream connect error <b>10.0.3.7:8443</b>")
+        )
+
+        val failure = runCatching {
+            NotificationRepositoryImpl(apiService).getSettings()
+        }.exceptionOrNull()
+
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(502, (failure as SdkError.ApiError).statusCode)
+        assertEquals("Bad Gateway", failure.message)
+    }
+
+    @Test
+    fun `an http failure with a plain text body carries that text`() = runTest {
+        mockWebServer.enqueue(
+            MockResponse()
+                .setStatus("HTTP/1.1 503 Service Unavailable")
+                .setHeader("Content-Type", "text/plain")
+                .setBody("Back in five minutes\n")
+        )
+
+        val failure = runCatching {
+            NotificationRepositoryImpl(apiService).getSettings()
+        }.exceptionOrNull()
+
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(503, (failure as SdkError.ApiError).statusCode)
+        assertEquals("Back in five minutes", failure.message)
     }
 
     @Test

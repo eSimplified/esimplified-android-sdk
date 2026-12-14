@@ -20,11 +20,10 @@ internal object ApiErrorMessage {
     // region Parsing
     fun parse(body: String?): String = parseOrNull(body) ?: FALLBACK
 
-    fun body(error: HttpException): String? =
-        runCatching { error.response()?.errorBody()?.string() }.getOrNull()
+    fun body(error: HttpException): String? = body(error.response()?.errorBody())
 
     fun body(body: ResponseBody?): String? =
-        runCatching { body?.string() }.getOrNull()
+        runCatching { body?.takeUnless { it.isHtml() }?.string() }.getOrNull()
 
     fun parseOrNull(error: HttpException): String? = parseOrNull(body(error))
 
@@ -46,11 +45,13 @@ internal object ApiErrorMessage {
             return flatten(element, null).joinToString("\n").ifEmpty { null }
         }
 
-        return body.trim().ifEmpty { null }
+        return body.trim().takeUnless { it.isEmpty() || it.startsWith("<") }
     }
     // endregion
 
     // region Internals
+    private fun ResponseBody.isHtml(): Boolean = contentType()?.subtype.equals("html", ignoreCase = true)
+
     private fun decodeApiErrorResponse(body: String): String? = runCatching {
         val decoded = json.decodeFromString<ApiErrorResponse>(body)
         decoded.message ?: decoded.detail ?: decoded.error
