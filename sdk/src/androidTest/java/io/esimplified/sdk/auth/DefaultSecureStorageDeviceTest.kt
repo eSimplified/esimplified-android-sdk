@@ -21,6 +21,7 @@ class DefaultSecureStorageDeviceTest {
 
     @Before
     fun resetStorage() {
+        context.getSharedPreferences(DefaultSecureStorage.PREFS_NAME, Context.MODE_PRIVATE).edit().clear().commit()
         context.deleteSharedPreferences(DefaultSecureStorage.PREFS_NAME)
         context.deleteSharedPreferences(DefaultSecureStorage.LEGACY_PREFS_NAME)
         KeyStore.getInstance(KeystoreCrypto.ANDROID_KEYSTORE).apply {
