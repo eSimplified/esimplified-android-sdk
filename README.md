@@ -539,7 +539,7 @@ val text = when (error) {
 Cache control:
 
 - `EsimplifiedSdk.clearAllCaches()` — drop everything. `logout()` already does this for you; call it directly only when you want a clean slate without ending the session.
-- The cache belongs to one customer. The SDK empties it whenever `sessionManager.getAuthState()` reports a different customer id than the one the entries were stored for, or no customer at all: after `logout()`, a successful `deleteProfile()`, a rejected token renewal, a failed `TokenRefresher`, a sign-in as someone else, or your own `SessionManager` changing its state.
+- The cache belongs to one customer. The SDK empties it whenever `sessionManager.getAuthState()` reports a different customer id than the one the entries were stored for, or no customer at all: after `logout()`, a successful `deleteProfile()`, a rejected token renewal, a `TokenRefresher` that refuses the session, a sign-in as someone else, or your own `SessionManager` changing its state.
 - `repository.invalidateCache()` — drop just that repository's entries.
 
 ## All Repository Methods
@@ -840,7 +840,7 @@ Every failed read, and every API rejection, is an `SdkError`. A `…Result` read
 | Failure | Thrown by | Meaning |
 |---|---|---|
 | `SdkError.ApiError(statusCode, message, apiCode)` | Any call the server rejects | `message` is the backend's text, ready to show. `apiCode` is the body's `code`; for a rejected payment it is the payment `type`, such as `"VALIDATION_ERROR"` |
-| `SdkError.AuthenticationRequired` | `AuthRepository.loginWithRefreshToken` when the token is rejected, and any authenticated call whose token renewal is rejected or whose `TokenRefresher` throws | The session has already been cleared — send the user to sign-in |
+| `SdkError.AuthenticationRequired` | `AuthRepository.loginWithRefreshToken` when the token is rejected, and any authenticated call whose token renewal is rejected or whose `TokenRefresher` refuses the session | The session has already been cleared — send the user to sign-in |
 | `SdkError.NoInternetConnection`, `DecodingError`, `InvalidURL`, `Unknown` | Any call | The SDK itself failed. Log the message; do not show it |
 | `SecureStorageInitException` | `EsimplifiedSdk.initialize()`, with the default storage | The Android Keystore could not be opened, even after a wipe and one retry. The SDK refuses to fall back to plaintext and is not initialized — call `initialize` again with your own `storageProvider` |
 
@@ -927,7 +927,8 @@ EsimplifiedSdk.initialize(
 ```
 
 - The SDK saves the returned tokens through the `SessionManager`, with an expiry of now plus `expiresInSeconds`, keeps the signed-in customer, and retries the request once. `expiresInSeconds` must be the token's real lifetime: the SDK uses it to decide when to renew next. A value below zero is treated as zero, and the token is renewed before the next request.
-- If `refreshTokens()` throws, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` once and the request fails with `SdkError.AuthenticationRequired`.
+- A hook that cannot reach its server keeps the customer signed in, the same as the SDK's own renewal. If `refreshTokens()` throws an `IOException` (no connection, a timeout, a dropped connection), or an `SdkError.ApiError` whose `statusCode` is not 400, 401 or 403, the session is **kept**, `onAuthenticationFailed()` is not called, the request fails with that error (`SdkError.NoInternetConnection` when the phone is offline), and the next request calls the hook again.
+- A hook whose server refuses the session ends it. If `refreshTokens()` throws `SdkError.AuthenticationRequired`, an `SdkError.ApiError` with `statusCode` 400, 401 or 403, or any other exception that is not an `IOException`, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` once and the request fails with `SdkError.AuthenticationRequired`.
 - A hook that is cancelled is not a rejection. If `refreshTokens()` throws a `CancellationException` (for example its own `withTimeout` ran out), the session is **kept**, `onAuthenticationFailed()` is not called, the request fails with `SdkError.Unknown`, and the next request calls the hook again. The 60-second limit below ends the same way.
 - Tokens that come back after another customer has signed in are discarded: nothing is saved, `onAuthenticationFailed()` is not called, and the request that was waiting fails with `SdkError.AuthenticationRequired`. The same holds when the customer signed out in the meantime.
 - Requests that need a renewal at the same time share one `refreshTokens()` call, whether it succeeds or fails. Requests that were waiting on a failed call fail with it; they do not call the hook again.

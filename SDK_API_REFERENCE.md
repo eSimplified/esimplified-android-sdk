@@ -400,7 +400,8 @@ When the hook is set:
 
 - Every renewal calls `refreshTokens()` instead of `POST auth/token/`: the one before a request when the token is close to expiry, and the one after a 401, or a 403 with no `code`.
 - The SDK saves the returned tokens through the `SessionManager`, with an expiry of now plus `expiresInSeconds`, and keeps the signed-in customer. It then sends the request with the new access token. A request that got a 401 or 403 is retried once. `expiresInSeconds` must be the token's real lifetime: the SDK uses it to decide when to renew next. A value below zero is treated as zero, and the token is renewed before the next request.
-- If `refreshTokens()` throws, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` once and the request fails with `SdkError.AuthenticationRequired`.
+- A hook that cannot reach its server keeps the customer signed in, the same as the SDK's own renewal. If `refreshTokens()` throws an `IOException` (no connection, a timeout, a dropped connection), or an `SdkError.ApiError` whose `statusCode` is not 400, 401 or 403, the session is **kept**, `onAuthenticationFailed()` is not called, the request fails with that error (`SdkError.NoInternetConnection` when the phone is offline), and the next request calls the hook again.
+- A hook whose server refuses the session ends it. If `refreshTokens()` throws `SdkError.AuthenticationRequired`, an `SdkError.ApiError` with `statusCode` 400, 401 or 403, or any other exception that is not an `IOException`, or returns an empty `accessToken`, the SDK calls `SessionManager.onAuthenticationFailed()` once and the request fails with `SdkError.AuthenticationRequired`.
 - A hook that is cancelled is not a rejection. If `refreshTokens()` throws a `CancellationException` (for example its own `withTimeout` ran out), the session is **kept**, `onAuthenticationFailed()` is not called, the request fails with `SdkError.Unknown`, and the next request calls the hook again. The 60-second limit below ends the same way.
 - Tokens that come back after another customer has signed in are discarded: nothing is saved, `onAuthenticationFailed()` is not called, and the request that was waiting fails with `SdkError.AuthenticationRequired`. The same holds when the customer signed out in the meantime.
 - Requests that need a renewal at the same time share one `refreshTokens()` call, whether it succeeds or fails. Requests that were waiting on a failed call fail with it; they do not call the hook again.
@@ -583,7 +584,7 @@ authRepo.logout()
 
 `logout()` saves `Auth.Unauthenticated` and clears every cached response in one step, so there is nothing else to call. That second half matters: cached reads are keyed by endpoint, not by customer, so a sign-out that left them in place would leave one customer's eSIMs and orders readable by the next person to sign in on that device.
 
-The SDK applies the same rule to every other way a session can end or change. The cache is emptied when `sessionManager.getAuthState()` reports a different customer id than the one its entries were stored for, or no customer: after a rejected token renewal, a `TokenRefresher` that throws, a rejected `loginWithRefreshToken`, a successful `deleteProfile()`, a sign-in as someone else, or a change made by your own `SessionManager`.
+The SDK applies the same rule to every other way a session can end or change. The cache is emptied when `sessionManager.getAuthState()` reports a different customer id than the one its entries were stored for, or no customer: after a rejected token renewal, a `TokenRefresher` that refuses the session, a rejected `loginWithRefreshToken`, a successful `deleteProfile()`, a sign-in as someone else, or a change made by your own `SessionManager`.
 
 `EsimplifiedSdk.clearAllCaches()` does the cache half on its own, for when you want a clean slate without ending the session.
 
@@ -661,7 +662,7 @@ A `403` whose body carries a `code` (for example `phone_verification_required` o
 | `SdkError.ApiError` with the payment `type` as `apiCode` | `PaymentsRepository.getPaymentIntent`, and so `payWithStoredPaymentMethod` and `startSmartPayPayment` | Payment rejected. When the error body carries a `type`, `apiCode` is that `type` (for example `"VALIDATION_ERROR"` for a bad request) and `message` is the body's `message`, else its `detail` |
 | `SdkError.ApiError` | `LoyaltyRepository`'s Mokafaa methods | Backend error, `message` verbatim. Branch on `statusCode` (400 / 401 / 503) |
 | `SdkError.AuthenticationRequired` | `AuthRepository.loginWithRefreshToken`, when the token is rejected with HTTP 400, 401 or 403 | The session has been cleared. Send the customer to sign-in. Any other failure keeps the session and is an `ApiError`, `NoInternetConnection`, `DecodingError` or `Unknown` |
-| `SdkError.AuthenticationRequired` | Any authenticated call whose token renewal is rejected, or whose [`TokenRefresher`](#renewing-tokens-through-your-own-backend) throws or returns an empty access token | `SessionManager.onAuthenticationFailed()` has run. Send the customer to sign-in |
+| `SdkError.AuthenticationRequired` | Any authenticated call whose token renewal is rejected, or whose [`TokenRefresher`](#renewing-tokens-through-your-own-backend) refuses the session or returns an empty access token | `SessionManager.onAuthenticationFailed()` has run. Send the customer to sign-in |
 | `SecureStorageInitException(cause: Throwable)`, in `io.esimplified.sdk.auth` | `EsimplifiedSdk.initialize()`, with the default storage | The Android Keystore could not be opened, even after a wipe and one retry. The SDK refuses to fall back to plaintext and is not initialized — call `initialize` again with your own `storageProvider` |
 
 `VouchersRepository`'s methods (`redeemVoucher`, `previewGiftCard`, `redeemGiftCard`) return their response directly and throw an `SdkError` on failure, like every other repository call.
@@ -1171,7 +1172,7 @@ Implement this to control how auth state is managed in your app.
 | `getRefreshToken` | — | `String` | Get current refresh token |
 | `getAuthState` | — | `Auth` | Get full auth state |
 | `save` | `auth: Auth` | `Unit` | Save auth state. Also called with the new tokens after every token renewal, including one done by a `TokenRefresher` |
-| `onAuthenticationFailed` | — | `Unit` | Called once when a token renewal is rejected, when a `TokenRefresher` throws or returns an empty access token, and when `loginWithRefreshToken` is rejected; defaults to saving `Auth.Unauthenticated` |
+| `onAuthenticationFailed` | — | `Unit` | Called once when a token renewal is rejected, when a `TokenRefresher` refuses the session or returns an empty access token, and when `loginWithRefreshToken` is rejected; defaults to saving `Auth.Unauthenticated` |
 
 ### SecureStorageProvider
 

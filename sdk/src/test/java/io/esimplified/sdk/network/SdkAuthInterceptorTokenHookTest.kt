@@ -88,13 +88,13 @@ class SdkAuthInterceptorTokenHookTest {
     }
 
     @Test
-    fun `a hook that throws ends the session and fails with authenticationRequired`() {
+    fun `a hook that refuses the session ends it and fails with authenticationRequired`() {
         sessionManager.save(authenticated(expiresInSeconds = 3600))
         serveAcceptingOnly("Bearer never")
         val failing = object : TokenRefresher {
             override suspend fun refreshTokens(): RefreshedTokens {
                 hookCalls.incrementAndGet()
-                throw IOException("partner backend unreachable")
+                throw IllegalStateException("partner refused the session")
             }
         }
 

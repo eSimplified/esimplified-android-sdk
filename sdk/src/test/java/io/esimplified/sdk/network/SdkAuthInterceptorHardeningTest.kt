@@ -27,6 +27,9 @@ import org.junit.Test
 import java.io.IOException
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -78,7 +81,7 @@ class SdkAuthInterceptorHardeningTest {
         serve(acceptedAuthorization = "Bearer never")
         val failing = hook {
             delay(300)
-            throw IOException("partner backend unreachable")
+            throw IllegalStateException("partner refused the session")
         }
 
         val outcomes = executeConcurrently(clientWith(failing), threads = 5)
@@ -108,7 +111,7 @@ class SdkAuthInterceptorHardeningTest {
         serve(acceptedAuthorization = "Bearer never")
         val failing = hook {
             delay(300)
-            throw IOException("partner backend unreachable")
+            throw IllegalStateException("partner refused the session")
         }
 
         val outcomes = executeConcurrently(clientWith(failing), threads = 5)
@@ -159,7 +162,7 @@ class SdkAuthInterceptorHardeningTest {
         serve(acceptedAuthorization = "Bearer never")
         val failing = hook {
             delay(300)
-            throw IOException("partner backend unreachable")
+            throw IllegalStateException("partner refused the session")
         }
 
         val outcomes = executeConcurrently(clientWith(failing), threads = 5)
@@ -169,6 +172,89 @@ class SdkAuthInterceptorHardeningTest {
             "hook calls=1 onAuthenticationFailed=1",
             "hook calls=${hookCalls.get()} onAuthenticationFailed=${sessionManager.authenticationFailures.get()}",
         )
+    }
+    // endregion
+
+    // region A hook that cannot reach its own server
+    @Test
+    fun `a hook that is offline keeps the session and the next request calls it again`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer hook-access")
+        val offline = AtomicInteger(1)
+        val client = clientWith(hook {
+            if (offline.getAndDecrement() > 0) throw UnknownHostException("partner.example.com")
+            RefreshedTokens("hook-access", "hook-refresh", 3600)
+        })
+
+        val first = runCatching { execute(client) }.exceptionOrNull()
+
+        assertTrue("Expected the network failure, got $first", first is UnknownHostException)
+        assertEquals("user-123|old-access|old-refresh", savedSession())
+        assertEquals(0, sessionManager.authenticationFailures.get())
+
+        assertEquals(200, execute(client))
+        assertEquals(2, hookCalls.get())
+        assertEquals("user-123|hook-access|hook-refresh", savedSession())
+    }
+
+    @Test
+    fun `requests waiting on a hook that is offline share that one failure and keep the session`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val offline = hook {
+            delay(300)
+            throw ConnectException("partner backend unreachable")
+        }
+
+        val outcomes = executeConcurrently(clientWith(offline), threads = 5)
+
+        assertEquals(5, outcomes.count { it is ConnectException })
+        assertEquals(1, hookCalls.get())
+        assertEquals(0, sessionManager.authenticationFailures.get())
+        assertTrue(sessionManager.isAuthenticated())
+    }
+
+    @Test
+    fun `a hook whose server fails keeps the session`() {
+        listOf<Throwable>(
+            SdkError.ApiError(503, "Service Unavailable"),
+            SdkError.NoInternetConnection(),
+            SocketTimeoutException("read timed out"),
+            IOException("connection reset"),
+        ).forEach { failure ->
+            sessionManager.save(authenticated(expiresInSeconds = 3600))
+            serve(acceptedAuthorization = "Bearer never")
+
+            val thrown = runCatching { execute(clientWith(hook { throw failure })) }.exceptionOrNull()
+
+            assertTrue(
+                "$failure: expected it back, got $thrown",
+                thrown?.javaClass == failure.javaClass && thrown?.message == failure.message,
+            )
+            assertTrue("$failure signed the customer out", sessionManager.isAuthenticated())
+            assertEquals("$failure called onAuthenticationFailed", 0, sessionManager.authenticationFailures.get())
+        }
+    }
+
+    @Test
+    fun `a hook whose server rejects the session ends it`() {
+        listOf<Throwable>(
+            SdkError.ApiError(400, "invalid_grant"),
+            SdkError.ApiError(401, "Unauthorized"),
+            SdkError.ApiError(403, "Forbidden"),
+            SdkError.AuthenticationRequired(),
+            IllegalStateException("partner refused the session"),
+        ).forEach { failure ->
+            sessionManager.save(authenticated(expiresInSeconds = 3600))
+            val before = sessionManager.authenticationFailures.get()
+            serve(acceptedAuthorization = "Bearer never")
+
+            val thrown = runCatching { execute(clientWith(hook { throw failure })) }.exceptionOrNull()
+
+            assertTrue("$failure: expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+            assertFalse("$failure kept the customer signed in", sessionManager.isAuthenticated())
+            assertEquals("$failure", before + 1, sessionManager.authenticationFailures.get())
+        }
     }
     // endregion
 

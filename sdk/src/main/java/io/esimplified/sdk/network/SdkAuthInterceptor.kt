@@ -247,6 +247,10 @@ internal class SdkAuthInterceptor(
             Thread.currentThread().interrupt()
             return RefreshOutcome.Retryable(InterruptedIOException("Interrupted while waiting for the token hook"))
         } catch (failure: Throwable) {
+            if (failure.keepsSessionAfterHook()) {
+                SdkLog.e("Token hook could not reach its server — keeping the session", failure)
+                return RefreshOutcome.Retryable(failure as IOException)
+            }
             SdkLog.e("Token hook failed — ending the session", failure)
             return RefreshOutcome.AuthRejected
         }
@@ -283,6 +287,13 @@ internal class SdkAuthInterceptor(
         } finally {
             pending.cancel()
         }
+    }
+
+    private fun Throwable.keepsSessionAfterHook(): Boolean = when (this) {
+        is SdkError.AuthenticationRequired -> false
+        is SdkError.ApiError -> statusCode !in AUTH_REJECTING_CODES
+        is IOException -> true
+        else -> false
     }
 
     private fun Throwable.asIoFailure(message: String): IOException =
