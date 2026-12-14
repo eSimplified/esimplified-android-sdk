@@ -73,6 +73,7 @@ internal class SdkAuthInterceptor(
             authState = synchronized(refreshLock) {
                 val current = sessionManager.getAuthState() as? Auth.Authenticated
                     ?: throw SdkError.AuthenticationRequired()
+                if (current.user.id != initial.user.id) throw SdkError.AuthenticationRequired()
                 if (isDueForRenewal(current)) renew(chain, current, waitingSince) else current
             }
         }
@@ -131,6 +132,7 @@ internal class SdkAuthInterceptor(
             val renewed = synchronized(refreshLock) {
                 val current = sessionManager.getAuthState() as? Auth.Authenticated
                     ?: throw SdkError.AuthenticationRequired()
+                if (current.user.id != sent.user.id) throw SdkError.AuthenticationRequired()
                 if (current.accessToken != sent.accessToken && current.accessToken.isNotEmpty()) {
                     SdkLog.d("Token already refreshed by another thread")
                     current

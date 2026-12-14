@@ -254,6 +254,98 @@ class SdkAuthInterceptorHardeningTest {
         assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
         assertEquals(0, sessionManager.authenticationFailures.get())
     }
+
+    @Test
+    fun `a request the server rejected is not sent again as the customer who signed in meanwhile`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        val sentAs = ConcurrentLinkedQueue<String>()
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path.orEmpty().contains("auth/token")) {
+                    refreshRequests.incrementAndGet()
+                    return MockResponse().setResponseCode(500)
+                }
+                val authorization = request.getHeader("authorization").orEmpty()
+                sentAs.add(authorization)
+                if (authorization == "Bearer old-access") {
+                    sessionManager.save(Auth.Unauthenticated)
+                    sessionManager.save(otherCustomer())
+                    return MockResponse().setResponseCode(401)
+                }
+                return MockResponse().setResponseCode(200)
+            }
+        }
+
+        val thrown = runCatching { execute(clientWith(null)) }.exceptionOrNull()
+
+        assertEquals(listOf("Bearer old-access"), sentAs.toList())
+        assertTrue("Expected AuthenticationRequired, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertEquals("user-b|b-access|b-refresh", savedSession())
+        assertEquals(0, refreshRequests.get())
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
+
+    @Test
+    fun `a request the server rejected is sent again once another request renewed the same customer's token`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        val sentAs = ConcurrentLinkedQueue<String>()
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val authorization = request.getHeader("authorization").orEmpty()
+                sentAs.add(authorization)
+                if (authorization == "Bearer old-access") {
+                    sessionManager.save(
+                        authenticated(expiresInSeconds = 3600).copy(accessToken = "new-access", refreshToken = "new-refresh")
+                    )
+                    return MockResponse().setResponseCode(401)
+                }
+                return MockResponse().setResponseCode(200)
+            }
+        }
+
+        val code = execute(clientWith(null))
+
+        assertEquals(200, code)
+        assertEquals(listOf("Bearer old-access", "Bearer new-access"), sentAs.toList())
+    }
+
+    @Test
+    fun `a request waiting on a renewal is not sent as the customer who signed in meanwhile`() {
+        sessionManager.save(authenticated(expiresInSeconds = 30))
+        val held = HeldRenewal()
+        val sentAs = ConcurrentLinkedQueue<String>()
+        mockWebServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (!request.path.orEmpty().contains("auth/token")) {
+                    sentAs.add(request.getHeader("authorization").orEmpty())
+                    return MockResponse().setResponseCode(200)
+                }
+                refreshRequests.incrementAndGet()
+                held.started.countDown()
+                held.release.await(10, TimeUnit.SECONDS)
+                return MockResponse().setBody(
+                    """{"access_token":"a-refreshed","refresh_token":"a-refresh-2","expires_in":3600}"""
+                )
+            }
+        }
+        val client = clientWith(null)
+        val pool = Executors.newFixedThreadPool(2)
+
+        val renewing = pool.submit<Throwable?> { runCatching { execute(client) }.exceptionOrNull() }
+        assertTrue("The renewal never started", held.started.await(10, TimeUnit.SECONDS))
+        val waiting = pool.submit<Throwable?> { runCatching { execute(client) }.exceptionOrNull() }
+        Thread.sleep(300)
+        sessionManager.save(Auth.Unauthenticated)
+        sessionManager.save(otherCustomer())
+        held.release.countDown()
+        val outcomes = listOf(renewing.get(20, TimeUnit.SECONDS), waiting.get(20, TimeUnit.SECONDS))
+        pool.shutdown()
+
+        assertEquals(emptyList<String>(), sentAs.toList())
+        assertEquals(2, outcomes.count { it is SdkError.AuthenticationRequired })
+        assertEquals("user-b|b-access|b-refresh", savedSession())
+        assertEquals(0, sessionManager.authenticationFailures.get())
+    }
     // endregion
 
     // region Hook timeout
