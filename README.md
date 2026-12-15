@@ -1026,6 +1026,8 @@ EsimplifiedSdk.initialize(
 )
 ```
 
+Write `accept-currency`, `accept-language` and `x-auth-validation` in lowercase exactly as shown. The SDK matches these three by exact name: with `Accept-Currency`, for example, it does not see your value as replacing its own and sends the header twice.
+
 ## Release history before 5.0.0
 
 **Removed in 5.0.0:** the notes below describe 4.x and earlier. They name methods, types and settings that 5.0.0 removed or renamed, among them `getPackages`, `getCountriesBy`, `getUser`, `updateCustomerProfile`, `signInWithGoogleResponse`, `NetworkError` and `defaultCacheTtlSeconds`. Do not copy code from them. [MIGRATION.md](MIGRATION.md) maps each one to its 5.0.0 replacement.

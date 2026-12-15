@@ -244,7 +244,7 @@ The API localises and prices responses from request headers, not from a paramete
 
 Once a customer is signed in the SDK sends `accept-language` and `accept-currency` for you, taken from `Customer.preferredLanguage` and `Customer.preferredCurrency`. Change them with `UserRepository.updatePreferences(preferredLanguage, preferredCurrency)`.
 
-Before sign-in, or to override the stored preference, supply them through `customHeadersProvider`: when your provider returns `accept-language` or `accept-currency`, the SDK does not add the stored preference for that header.
+Before sign-in, or to override the stored preference, supply them through `customHeadersProvider`: when your provider returns `accept-language` or `accept-currency`, the SDK does not add the stored preference for that header. Write these names, and `x-auth-validation`, in lowercase exactly as shown: the SDK matches them by exact name, so `Accept-Currency` is not recognised as an override and the header is sent twice.
 
 ```kotlin
 SdkConfig(
