@@ -1,0 +1,18 @@
+<section id="browse" data-transition="fade">
+<p class="eyebrow">STORE · STEPS 1 AND 2</p>
+<h2>Show destinations and plans</h2>
+<div class="row">
+<div class="col wide">
+<p class="code">class StoreViewModel(<br>&#160;&#160;private val countries: CountryRepository =<br>&#160;&#160;&#160;&#160;EsimplifiedSdk.countryRepository,&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br>&#160;&#160;private val packages: PackagesRepository =<br>&#160;&#160;&#160;&#160;EsimplifiedSdk.packagesRepository,<br>) : ViewModel() {<br><br>&#160;&#160;fun load() = viewModelScope.launch {<br>&#160;&#160;&#160;&#160;<span class="cm">// Step 1: every destination you sell</span><br>&#160;&#160;&#160;&#160;val all = countries.getCountries()&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 2</span><br><br>&#160;&#160;&#160;&#160;<span class="cm">// Step 2: plans for the one they picked</span><br>&#160;&#160;&#160;&#160;val plans = packages.getPackagesPage(Destination(<br>&#160;&#160;&#160;&#160;&#160;&#160;code = <span class="hl">"ZA"</span>, slug = <span class="hl">"south-africa"</span>))<br>&#160;&#160;&#160;&#160;&#160;&#160;.packages&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 3</span><br>&#160;&#160;}<br>}</p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt">The repositories come from the SDK. Passing them in keeps the class easy to test.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">No sign-in needed, so anyone can browse. Results are kept, so the list opens instantly next time.</p></div>
+<div class="note"><p class="num">3</p><p class="ntxt">Both values come from the country the customer tapped.</p></div>
+<p class="tip">Also there: <b>getPopularCountries()</b> for a home screen and <b>search(query)</b> for a search box.</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>These two calls are the whole catalogue. Build a destination list from the first and a plan list from the second. Prices come back in the customer’s currency exactly as the platform sends them, so show them as they are. A plan’s packageTypeId is what you pass to the payment step later. The same pattern, a class that receives a repository, is used on every slide that follows. Apps that use Koin can let Koin pass them in instead.</aside>
+</section>

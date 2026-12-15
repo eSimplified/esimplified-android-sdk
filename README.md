@@ -755,7 +755,7 @@ sections below it. Render a block with an exhaustive `when` and let `ContentBloc
 through — that case is what lets a document written for a newer SDK still display here.
 
 ```kotlin
-val terms = faqRepository.fetchTerms(language = "en")
+val terms = EsimplifiedSdk.faqAndSupportRepository.fetchTerms(language = "en")
 terms.children.forEach { section ->
     section.blocks.forEach { block ->
         when (block) {

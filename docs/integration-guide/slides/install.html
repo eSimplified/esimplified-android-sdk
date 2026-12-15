@@ -1,0 +1,18 @@
+<section id="install" data-transition="fade">
+<p class="eyebrow">SET-UP · 1 OF 2</p>
+<h2>Add the SDK in three steps</h2>
+<div class="row">
+<div class="col wide">
+<p class="code"><span class="cm">// build.gradle.kts (app)</span><br>dependencies {&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br>&#160;&#160;implementation(<span class="hl">"io.github.esimplified:android-sdk:5.0.0"</span>)<br><br>&#160;&#160;<span class="cm">// Only if your app uses Koin</span><br>&#160;&#160;implementation(<br>&#160;&#160;&#160;&#160;<span class="hl">"io.github.esimplified:android-sdk-koin:5.0.0"</span>)<br>}<br><br>android {&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 2</span><br>&#160;&#160;compileOptions {<br>&#160;&#160;&#160;&#160;sourceCompatibility = JavaVersion.VERSION_17<br>&#160;&#160;&#160;&#160;targetCompatibility = JavaVersion.VERSION_17<br>&#160;&#160;}<br>&#160;&#160;kotlinOptions { jvmTarget = <span class="hl">"17"</span> }<br>}</p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt">Add the first line to your app’s build file. The SDK comes from Maven Central, so there is nothing else to set up.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">Set Java 17 in the same file. The SDK needs it.</p></div>
+<div class="note"><p class="num">3</p><p class="ntxt">Allow internet access in your manifest:</p></div>
+<p class="code">&lt;uses-permission android:name=<br>&#160;&#160;<span class="hl">"android.permission.INTERNET"</span> /&gt;</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>The version number is exact: your app stays on 5.0.0 until someone on your team changes that line, so a new release never arrives by surprise. The second line is only for apps that already use Koin: it adds a Koin module holding the SDK’s eighteen repositories. Upgrading from 4.x? MIGRATION.md in the SDK’s GitHub repository lists every change. Release notes for every version are on the SDK’s Releases page on GitHub.</aside>
+</section>

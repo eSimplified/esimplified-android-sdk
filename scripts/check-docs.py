@@ -1,0 +1,169 @@
+import hashlib
+import html
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GUIDE = ROOT / "docs" / "integration-guide"
+HASH_FILE = GUIDE / "pdf-source.sha256"
+IOS = (ROOT / "Package.swift").exists()
+problems = []
+
+
+def fail(message):
+    problems.append(message)
+
+
+def source_files():
+    deck = json.loads((GUIDE / "deck.json").read_text())
+    files = [GUIDE / "deck.json", GUIDE / "deck.css", ROOT / "scripts" / "build-integration-guide.py"]
+    files += [GUIDE / "slides" / f"{name}.html" for name in deck["order"]]
+    files += sorted((GUIDE / "images").iterdir())
+    return files
+
+
+def source_hash():
+    digest = hashlib.sha256()
+    for path in source_files():
+        digest.update(path.relative_to(ROOT).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def sdk_version():
+    if IOS:
+        text = (ROOT / "Sources" / "EsimplifiedSDK" / "EsimplifiedSDK.swift").read_text()
+        return re.search(r'public static let version = "([^"]+)"', text).group(1)
+    text = (ROOT / "sdk" / "src" / "main" / "java" / "io" / "esimplified" / "sdk" / "EsimSdk.kt").read_text()
+    return re.search(r'const val VERSION: String = "([^"]+)"', text).group(1)
+
+
+def repositories():
+    if IOS:
+        text = (ROOT / "Sources" / "EsimplifiedSDK" / "EsimplifiedSDK.swift").read_text()
+        found = dict(re.findall(r"public let (\w+Repository): (\w+)", text))
+    else:
+        text = (ROOT / "sdk" / "src" / "main" / "java" / "io" / "esimplified" / "sdk" / "EsimSdk.kt").read_text()
+        found = dict(re.findall(r"val (\w+Repository): (\w+) get\(\)", text))
+    found.update({kind: kind for kind in list(found.values())})
+    return found
+
+
+def methods():
+    found = {}
+    if IOS:
+        for line in (ROOT / "api" / "EsimplifiedSDK.api").read_text().splitlines():
+            path = line.split(": ", 1)[0].split(".")
+            if len(path) == 2:
+                found.setdefault(path[0], set()).add(path[1].split("(", 1)[0])
+        return found
+    owner = None
+    for line in (ROOT / "sdk" / "api" / "sdk.api").read_text().splitlines():
+        block = re.match(r"public .*(?:class|interface) ([\w/$]+)", line)
+        if block:
+            owner = block.group(1).split("/")[-1]
+            continue
+        fun = re.match(r"\s+public .*fun (\w+)(?:-\w+)?(?:\$default)? \((L[\w/$]+;)?", line)
+        if fun and owner and "$default" not in line:
+            name = fun.group(1)
+            found.setdefault(owner, set()).add(name)
+            if fun.group(2) and "static" in line:
+                found.setdefault(fun.group(2)[1:-1].split("/")[-1], set()).add(name)
+    return found
+
+
+def slide_text(name):
+    raw = (GUIDE / "slides" / f"{name}.html").read_text()
+    raw = re.sub(r"<br\s*/?>", "\n", raw)
+    return html.unescape(re.sub(r"<[^>]+>", " ", raw)).replace("\xa0", " ")
+
+
+def check_calls(where, text, repos, api):
+    for repo, call in re.findall(r"\b(\w+Repository)(?:[ \t]*\n\s*)?\.(\w+)", text):
+        if repo not in repos:
+            fail(f"{where}: {repo} is not a repository of this SDK")
+        elif call not in api.get(repos[repo], set()):
+            fail(f"{where}: {repo}.{call} does not exist in the SDK")
+
+
+def check_reference_tables(deck, repos, api):
+    listed = set()
+    for name in deck["order"]:
+        raw = (GUIDE / "slides" / f"{name}.html").read_text()
+        for cells in re.findall(r"<tr>((?:\s*<td>.*?</td>)+)\s*</tr>", raw, re.S):
+            values = [html.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td>(.*?)</td>", cells, re.S)]
+            if len(values) != 3 or not values[0].endswith("Repository"):
+                continue
+            repo = values[0]
+            listed.add(repo)
+            if repo not in repos:
+                fail(f"guide slide {name}: {repo} is not a repository of this SDK")
+                continue
+            for call in [c.strip() for c in values[2].split(",") if c.strip()]:
+                if call not in api.get(repos[repo], set()):
+                    fail(f"guide slide {name}: {repo} lists {call}, which does not exist in the SDK")
+    for repo, kind in sorted(repos.items()):
+        if repo != kind and repo not in listed and kind not in listed:
+            fail(f"guide reference slides: {repo} is missing")
+
+
+def check_markdown(name, repos, api):
+    text = (ROOT / name).read_text()
+    for block in re.findall(r"```(?:swift|kotlin|kt)\n(.*?)```", text, re.S):
+        check_calls(name, block, repos, api)
+
+
+def changed_files(base):
+    out = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
+    return set(out.stdout.split())
+
+
+def main():
+    deck = json.loads((GUIDE / "deck.json").read_text())
+    version = sdk_version()
+    repos = repositories()
+    api = methods()
+
+    if not IOS:
+        gradle = (ROOT / "sdk" / "build.gradle.kts").read_text()
+        coordinate = re.search(r'coordinates\("io.github.esimplified", "android-sdk", "([^"]+)"\)', gradle).group(1)
+        if coordinate != version:
+            fail(f"sdk/build.gradle.kts publishes {coordinate} but EsimplifiedSdk.VERSION is {version}")
+
+    cover = slide_text(deck["order"][0])
+    if f"SDK {version}" not in cover:
+        fail(f"guide cover: must say 'SDK {version}'")
+    for name in ("README.md", "SDK_API_REFERENCE.md"):
+        if version not in (ROOT / name).read_text():
+            fail(f"{name}: does not mention version {version}")
+
+    for name in deck["order"]:
+        check_calls(f"guide slide {name}", slide_text(name), repos, api)
+    check_reference_tables(deck, repos, api)
+    for name in ("README.md", "SDK_API_REFERENCE.md"):
+        check_markdown(name, repos, api)
+
+    if not HASH_FILE.exists() or HASH_FILE.read_text().strip() != source_hash():
+        fail(f"docs/{deck['pdf']} was not rebuilt after the guide changed. Run: python3 scripts/build-integration-guide.py")
+
+    if "--base" in sys.argv:
+        changed = changed_files(sys.argv[sys.argv.index("--base") + 1])
+        api_file = "api/EsimplifiedSDK.api" if IOS else "sdk/api/sdk.api"
+        if api_file in changed and "SDK_API_REFERENCE.md" not in changed:
+            fail(f"{api_file} changed, so the public API changed: update SDK_API_REFERENCE.md in the same pull request")
+        if any(p.startswith("docs/integration-guide/") for p in changed) and f"docs/{deck['pdf']}" not in changed:
+            fail(f"the guide source changed but docs/{deck['pdf']} did not: rebuild it")
+
+    if problems:
+        print("Docs are out of date:")
+        for problem in problems:
+            print(f"  - {problem}")
+        sys.exit(1)
+    print(f"Docs match SDK {version}: README, SDK_API_REFERENCE, MIGRATION and the integration guide")
+
+
+if __name__ == "__main__":
+    main()

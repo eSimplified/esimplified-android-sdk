@@ -1,0 +1,19 @@
+<section id="setup" data-transition="fade">
+<p class="eyebrow">SET-UP · 2 OF 2</p>
+<h2>Set it up once, when the app starts</h2>
+<div class="row">
+<div class="col wide">
+<p class="code"><span class="cm">// In your Application class, inside onCreate()</span><br>EsimplifiedSdk.initialize(<br>&#160;&#160;context = this,<br>&#160;&#160;config = SdkConfig(<br>&#160;&#160;&#160;&#160;environment = SdkEnvironment.STAGING,&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br>&#160;&#160;&#160;&#160;clientName = <span class="hl">"your-brand"</span>,&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 2</span><br>&#160;&#160;&#160;&#160;clientId = remote.getString(<span class="hl">"client_id"</span>),&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 3</span><br>&#160;&#160;&#160;&#160;clientSecret = remote.getString(<span class="hl">"client_secret"</span>),<br>&#160;&#160;&#160;&#160;awsWafToken = remote.getString(<span class="hl">"x_auth_validation"</span>),<br>&#160;&#160;&#160;&#160;enableLogging = BuildConfig.DEBUG))&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 4</span><br><br><span class="cm">// Then, anywhere in the app</span><br>val esims = EsimplifiedSdk.esimRepository&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 5</span></p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt"><b>STAGING</b> while you build. Switch to <b>PRODUCTION</b> to go live.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">Your client name. It forms your API address.</p></div>
+<div class="note"><p class="num">3</p><p class="ntxt">Load the three secrets at launch, from Firebase Remote Config or your own server. Never type them into the code.</p></div>
+<div class="note"><p class="num">4</p><p class="ntxt">Logging runs in debug builds only.</p></div>
+<div class="note"><p class="num">5</p><p class="ntxt">Every repository is a property of <b>EsimplifiedSdk</b>. Read them after initialize.</p></div>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>Call this once, in Application.onCreate. In the code, “remote” stands for Firebase Remote Config after fetchAndActivate; any server-controlled source works. Loading the secrets at launch means they are not sitting in the shipped app, and you can change them without releasing a new version. If your app uses Koin, add the android-sdk-koin line from the install slide and list EsimplifiedSdk.koinModule() in startKoin, with import io.esimplified.sdk.koinModule. Sessions are saved on the phone, encrypted with the Android Keystore, so a customer stays signed in between launches. If your own server signs customers in and renews their tokens, also pass tokenRefresher, shown two slides on.</aside>
+</section>

@@ -1,0 +1,19 @@
+<section id="esim" data-transition="fade">
+<p class="eyebrow">STORE · STEP 6</p>
+<h2>Install the eSIM</h2>
+<div class="row">
+<div class="col wide">
+<p class="code"><span class="cm">// Can this phone install an eSIM?</span><br>val canInstall = context.packageManager.hasSystemFeature(<br>&#160;&#160;PackageManager.FEATURE_TELEPHONY_EUICC)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br><br><span class="cm">// Hand the details to the Android installer</span><br>val cardData =<br>&#160;&#160;<span class="hl">"LPA:1\$${order.smDpAddress}\$${order.activationCode}"</span> <span class="mk">// 2</span><br>val uri = Uri.parse(<br>&#160;&#160;<span class="hl">"https://esimsetup.android.com/esim_qrcode_provisioning"</span>)<br>&#160;&#160;.buildUpon()<br>&#160;&#160;.appendQueryParameter(<span class="hl">"carddata"</span>, cardData)<br>&#160;&#160;.build()<br>context.startActivity(Intent(Intent.ACTION_VIEW, uri)) <span class="mk">// 3</span></p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt">Check the phone supports eSIM before you offer the install.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">The same text a printed eSIM QR code holds, built from the order.</p></div>
+<div class="note"><p class="num">3</p><p class="ntxt">Android’s own install link. It needs no approval from Google or a carrier.</p></div>
+<p class="callout">Catch a failure on the last line. Some phones refuse the link.</p>
+<p class="tip">Also show <b>order.qrCode</b> as a QR code, and both values as text.</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>This is the second handoff: the SDK supplies the install details and Android’s own installer does the install. No special permission from Google is needed. The text in note 2 is the word LPA:1, the address and the code, joined by dollar signs; in Kotlin each dollar sign is written with a backslash. Wrap startActivity in try and catch, because a phone with no installer throws ActivityNotFoundException and some makers’ phones refuse the link. The fallback matters for those phones and for customers installing on a second phone. order.qrCodeImageBase64 gives a ready-made QR image.</aside>
+</section>

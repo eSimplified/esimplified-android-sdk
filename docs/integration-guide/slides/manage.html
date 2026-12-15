@@ -1,0 +1,18 @@
+<section id="manage" data-transition="fade">
+<p class="eyebrow">AFTER THE SALE</p>
+<h2>Show the customer’s eSIMs and top them up</h2>
+<div class="row">
+<div class="col wide">
+<p class="code"><span class="cm">// esims is EsimplifiedSdk.esimRepository</span><br><br><span class="cm">// Every eSIM the customer owns</span><br>val mine = esims.getActiveEsims()&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br><br><span class="cm">// One eSIM, with the data it has left</span><br>val esim = esims.getEsimByIccid(iccid)&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 2</span><br><br><span class="cm">// Plans that can top it up</span><br>val topUps = packages.getTopUpPackages(iccid)&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 3</span></p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt">Needs a signed-in customer. <b>getArchivedEsims()</b> lists expired ones.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">The ICCID is the eSIM’s serial number. Every eSIM in the list carries one.</p></div>
+<div class="note"><p class="num">3</p><p class="ntxt">Then take payment as in step 4, with type <b>TOP_UP</b> and the ICCID.</p></div>
+<p class="tip">Also there: <b>updateEsim</b> to rename an eSIM or switch auto top-up, <b>getOrderHistory</b> and <b>getOrderInvoice</b>.</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>Once a customer has bought, the “My eSIMs” part of your app is built from these three calls. A top-up reuses the payment and order steps from the store: the only difference is the type and the ICCID. The orders list and the PDF invoice come from OrdersRepository. getEsimByIccid also returns the install details, so a customer can install again without the original order.</aside>
+</section>

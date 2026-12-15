@@ -1,0 +1,30 @@
+<section id="golive" data-transition="fade">
+<p class="eyebrow">GOING LIVE</p>
+<h2>Switch to production when you are ready</h2>
+<div class="row">
+<div class="card col wide">
+<h3>Three environments</h3>
+<table>
+<tr><th style="width:30%">Setting</th><th>Your API address</th></tr>
+<tr><td>STAGING</td><td>your-brand.stage.esimplified.io</td></tr>
+<tr><td>TESTING</td><td>your-brand.test.esimplified.io</td></tr>
+<tr><td>PRODUCTION</td><td>your-brand.live.esimplified.io</td></tr>
+</table>
+<p class="txt">The SDK builds the address from your client name and the environment you choose. You never type it.</p>
+<p class="tip">Build and test on staging. Change one word, the environment, to go live.</p>
+</div>
+<div class="card col">
+<h3>Before you release</h3>
+<ul>
+<li>Environment set to <b>PRODUCTION</b></li>
+<li>Production secrets loaded at launch, not typed into the code</li>
+<li>Logging off in the release build</li>
+<li>A full purchase and install tested on a real phone with eSIM</li>
+<li>The QR code fallback shown at install</li>
+</ul>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>Staging and production are separate: accounts, orders and secrets from one do not exist in the other, so production needs its own client ID, client secret and WAF token. TESTING behaves like staging but its sign-in tokens last only two minutes, which makes it the quick way to check that renewing them and staying signed in work. Test the install on a real phone that supports eSIM, and on more than one maker’s phone if you can, because some refuse the direct install.</aside>
+</section>

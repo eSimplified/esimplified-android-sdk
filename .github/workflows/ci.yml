@@ -67,6 +67,31 @@ jobs:
           echo "::error::Either release it as a major version, or drop the ! where the change only affects anyone implementing our interfaces."
           exit 1
 
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: README, reference and integration guide match the SDK
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            python3 scripts/check-docs.py --base "origin/$BASE_REF"
+          else
+            python3 scripts/check-docs.py
+          fi
+
+      - name: The integration guide builds
+        run: python3 scripts/build-integration-guide.py "$RUNNER_TEMP/eSimplified-Android-SDK-integration-guide.pdf"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: integration-guide
+          path: ${{ runner.temp }}/eSimplified-Android-SDK-integration-guide.pdf
+
   test:
     runs-on: ubuntu-latest
     steps:
