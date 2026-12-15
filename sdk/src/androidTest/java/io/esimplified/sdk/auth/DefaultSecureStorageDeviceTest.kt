@@ -71,8 +71,12 @@ class DefaultSecureStorageDeviceTest {
 
         val file = File(context.dataDir, "shared_prefs/${DefaultSecureStorage.PREFS_NAME}.xml")
         val deadline = System.currentTimeMillis() + 5_000
-        while (!file.exists() && System.currentTimeMillis() < deadline) Thread.sleep(50)
-        val raw = file.readText()
+        var raw = ""
+        while (System.currentTimeMillis() < deadline) {
+            raw = if (file.exists()) file.readText() else ""
+            if (raw.contains("<string name=") && raw.contains("</map>")) break
+            Thread.sleep(50)
+        }
         assertTrue(raw.contains("<string name="))
         assertFalse(raw.contains("access-xyz-secret"))
         assertFalse(raw.contains("user_access_token"))
