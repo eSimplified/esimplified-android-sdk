@@ -168,7 +168,7 @@ val response = authRepo.signInWithGoogle(email, firstName, lastName, fullName, p
 | `packagesRepository.getPackagesResult(destination, …)` | `packagesRepository.getPackagesPageResult(destination, …)`, then `.value.packages` |
 | `countryRepository.getCountriesBy(destination, …)` and `getCountriesByResult` | No direct replacement. Use `getCountries()` or `getPopularCountries()` and filter in your app, or `search(query)` |
 | `userRepository.saveEsimSupportedPopupFlag`, `getEsimSupportedPopupFlag`, `saveEsimNotSupporterPopupFlag`, `getEsimNotSupportedPopupFlag` | Keep these flags in your app's own storage, such as `SharedPreferences` or DataStore |
-| `TokenProvider` | Nothing. Nothing in the SDK used it. To renew tokens yourself, see `TokenRefresher` in section 11 |
+| `TokenProvider` | Nothing. Nothing in the SDK used it. To renew tokens yourself, see `TokenRefresher` in section 13 |
 | `SdkConfig(defaultCacheTtlSeconds = …)` | Delete the argument. It was never used. Per-call `cacheTTL`, `forceRefresh` and `enableCaching` still work |
 
 Before:
