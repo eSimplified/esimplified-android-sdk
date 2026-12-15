@@ -81,12 +81,38 @@ def slide_text(name):
     return html.unescape(re.sub(r"<[^>]+>", " ", raw)).replace("\xa0", " ")
 
 
-def check_calls(where, text, repos, api):
+def bindings(text, repos):
+    repo = r"`?(?:(?:EsimplifiedSdk|EsimplifiedSDK|sdk)\.)?(\w+Repository\w*)`?"
+    patterns = [
+        r"\b(\w+)\s*:\s*(\w+Repository\w*)\??(?![\w.])",
+        r"\b(?:val|var|let)\s+(\w+)\s*(?::\s*\w+\??\s*)?=\s*(?:try\s+)?(?:await\s+)?" + repo + r"(?!\s*\.)",
+        r"(?://|#)\s*(\w+) is (?:an? )?" + repo,
+        r"[`\"\u201c](\w+)[`\"\u201d] is (?:an? )?" + repo,
+    ]
+    found = {}
+    for stem in set(re.findall(r"\b([a-z]\w*)Repo\b", text)):
+        if f"{stem}Repository" in repos:
+            found.setdefault(f"{stem}Repo", set()).add(repos[f"{stem}Repository"])
+    for pattern in patterns:
+        for name, kind in re.findall(pattern, text):
+            if kind in repos and name not in repos:
+                found.setdefault(name, set()).add(repos[kind])
+    return found
+
+
+def check_calls(where, text, repos, api, bound=None):
     for repo, call in re.findall(r"\b(\w+Repository)(?:[ \t]*\n\s*)?\.(\w+)", text):
         if repo not in repos:
             fail(f"{where}: {repo} is not a repository of this SDK")
         elif call not in api.get(repos[repo], set()):
             fail(f"{where}: {repo}.{call} does not exist in the SDK")
+    for name, kinds in (bound or {}).items():
+        if len(kinds) != 1:
+            continue
+        kind = next(iter(kinds))
+        for call in re.findall(r"(?<![\w.])" + re.escape(name) + r"(?:[ \t]*\n\s*)?\.(\w+)\s*[({]", text):
+            if call not in api.get(kind, set()):
+                fail(f"{where}: {name}.{call} does not exist in the SDK ({name} is a {kind})")
 
 
 def check_reference_tables(deck, repos, api):
@@ -112,8 +138,28 @@ def check_reference_tables(deck, repos, api):
 
 def check_markdown(name, repos, api):
     text = (ROOT / name).read_text()
-    for block in re.findall(r"```(?:swift|kotlin|kt)\n(.*?)```", text, re.S):
-        check_calls(name, block, repos, api)
+    bound = bindings(text, repos)
+    history = re.search(r"^## Release history", text, re.M)
+    for block in re.finditer(r"```(?:swift|kotlin|kt)\n(.*?)```", text, re.S):
+        current = not history or block.start() < history.start()
+        check_calls(name, block.group(1), repos, api, bound if current else None)
+
+
+def install_versions(text):
+    if IOS:
+        return re.findall(r'\bfrom:\s*"([^"]+)"', text) + re.findall(r"\bfrom `(\d[^`]*)`", text)
+    return [v for v in re.findall(r"io\.github\.esimplified:android-sdk(?:-koin)?:([^\s\"'`)]+)", text) if v[0].isdigit()]
+
+
+def check_install_versions(deck, version):
+    sources = {name: (ROOT / name).read_text() for name in ("README.md", "SDK_API_REFERENCE.md")}
+    sources.update({f"guide slide {name}": slide_text(name) for name in deck["order"]})
+    for where, text in sources.items():
+        found = install_versions(text)
+        if where in ("README.md", "SDK_API_REFERENCE.md") and not found:
+            fail(f"{where}: no install line for version {version}")
+        for other in sorted(set(found) - {version}):
+            fail(f"{where}: install line names {other}, but the SDK is {version}")
 
 
 def changed_files(base):
@@ -136,12 +182,12 @@ def main():
     cover = slide_text(deck["order"][0])
     if f"SDK {version}" not in cover:
         fail(f"guide cover: must say 'SDK {version}'")
-    for name in ("README.md", "SDK_API_REFERENCE.md"):
-        if version not in (ROOT / name).read_text():
-            fail(f"{name}: does not mention version {version}")
+    check_install_versions(deck, version)
 
-    for name in deck["order"]:
-        check_calls(f"guide slide {name}", slide_text(name), repos, api)
+    slides = {name: slide_text(name) for name in deck["order"]}
+    bound = bindings("\n".join(slides.values()), repos)
+    for name, text in slides.items():
+        check_calls(f"guide slide {name}", text, repos, api, bound)
     check_reference_tables(deck, repos, api)
     for name in ("README.md", "SDK_API_REFERENCE.md"):
         check_markdown(name, repos, api)
