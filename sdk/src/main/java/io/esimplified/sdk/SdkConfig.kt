@@ -49,6 +49,10 @@ data class SdkConfig internal constructor(
         logger,
     )
 
+    override fun toString(): String =
+        "SdkConfig(environment=$environment, clientName=$clientName, apiVersion=$apiVersion, " +
+            "enableLogging=$enableLogging, enableCaching=$enableCaching)"
+
     internal val baseUrl: String get() = baseUrlOverride
         ?: environment?.baseUrl(clientName ?: error("SdkConfig requires a clientName"))
         ?: error("SdkConfig requires either an environment or a baseUrlOverride")

@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 
 class SdkAuthInterceptorExtendedTest {
 
@@ -125,10 +126,11 @@ class SdkAuthInterceptorExtendedTest {
             mapOf("accept-currency" to "OMR", "accept-language" to "ar")
         })
 
-        client.newCall(Request.Builder().url(mockWebServer.url("/api/x")).build()).execute().close()
-        val first = mockWebServer.takeRequest()
-        mockWebServer.takeRequest()
-        val retried = mockWebServer.takeRequest()
+        val code = client.newCall(Request.Builder().url(mockWebServer.url("/api/x")).build()).execute().use { it.code }
+        assertEquals(200, code)
+        val first = requireNotNull(mockWebServer.takeRequest(5, TimeUnit.SECONDS)) { "first attempt never arrived" }
+        requireNotNull(mockWebServer.takeRequest(5, TimeUnit.SECONDS)) { "refresh never arrived" }
+        val retried = requireNotNull(mockWebServer.takeRequest(5, TimeUnit.SECONDS)) { "retry never arrived" }
 
         assertEquals("first attempt", listOf("OMR"), first.headers.values("accept-currency"))
         assertEquals("first attempt", listOf("ar"), first.headers.values("accept-language"))

@@ -8,4 +8,6 @@ data class RefreshedTokens(
     val accessToken: String,
     val refreshToken: String,
     val expiresInSeconds: Long,
-)
+) {
+    override fun toString(): String = "RefreshedTokens(expiresInSeconds=$expiresInSeconds)"
+}

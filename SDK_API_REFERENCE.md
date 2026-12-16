@@ -407,7 +407,7 @@ When the hook is set:
 - Requests that need a renewal at the same time share one `refreshTokens()` call, whether it succeeds or fails. Requests that were waiting on a failed call fail with it; they do not call the hook again.
 - The hook runs on a background thread (`Dispatchers.IO`), never on the main thread. The OkHttp thread sending the request waits for it, and so does every other request that needs a renewal.
 - Do not call an `EsimplifiedSdk` repository from the hook. Such a call can need a renewal itself, and would then wait for the hook that is making it. Call your own backend with your own HTTP client.
-- The hook has 60 seconds, the same as a normal request. After that the request fails with `SdkError.Unknown`, the session is **kept**, and the next request tries again — the same as a dropped connection during the SDK's own refresh. A hook that blocks its thread without supporting cancellation keeps that thread until it returns.
+- The hook has 60 seconds, the same as a normal request. After that the request fails with `SdkError.Unknown`, the session is **kept**, and the next request tries again — the same as a dropped connection during the SDK's own refresh. A hook that blocks its thread without supporting cancellation keeps that thread until it returns, and the SDK does not call the hook again until it has.
 - The hook only renews a session; it cannot start one. After your backend signs the customer in, start the session yourself:
 
 ```kotlin

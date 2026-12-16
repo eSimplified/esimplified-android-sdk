@@ -21,4 +21,7 @@ data class VisaRewardsIframeResponse(
     val eligible: Boolean = false,
     @SerialName("redeemed")
     val redeemed: Boolean = false,
-)
+) {
+    override fun toString(): String =
+        "VisaRewardsIframeResponse(created=$created, status=$status, eligible=$eligible, redeemed=$redeemed)"
+}

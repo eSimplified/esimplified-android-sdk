@@ -9,7 +9,9 @@ data class VerifyEmailRequest(
     @SerialName("email_verification_token") val token: String? = null,
     @SerialName("order_uuid") val orderUUID: String? = null,
     @SerialName("code") val code: String? = null,
-)
+) {
+    override fun toString(): String = "VerifyEmailRequest(orderUUID=$orderUUID)"
+}
 
 @Serializable
 data class VerifyEmailResponse(

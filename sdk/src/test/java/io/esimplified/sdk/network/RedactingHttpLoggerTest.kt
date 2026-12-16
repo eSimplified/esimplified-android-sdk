@@ -103,6 +103,38 @@ class RedactingHttpLoggerTest {
     }
     // endregion
 
+    // region Addresses
+    @Test
+    fun `a token in the address is not logged and the rest of the address is`() {
+        mockWebServer.enqueue(MockResponse().setBody("{}").setHeader("Content-Type", "application/json"))
+        val request = Request.Builder()
+            .url(mockWebServer.url("/api/v2/customer/verify/?token=SECRET-TOKEN&email=private%40example.com&limit=5"))
+            .build()
+
+        client.newCall(request).execute().use { it.body?.string() }
+
+        val seen = logged.joinToString(" ")
+        assertFalse(seen, "SECRET-TOKEN" in seen)
+        assertFalse(seen, "private" in seen)
+        assertTrue(seen, "/api/v2/customer/verify/" in seen)
+        assertTrue(seen, "limit=5" in seen)
+        assertEquals("SECRET-TOKEN", mockWebServer.takeRequest().requestUrl?.queryParameter("token"))
+    }
+
+    @Test
+    fun `phone numbers in a json response are not logged`() {
+        respondWith(
+            """{"mobile_number":"+27820000001","phone":"+27820000002","pin":"4321","country":"ZA"}""",
+            contentType = "application/json",
+        )
+
+        val seen = logged.joinToString(" ")
+        assertFalse(seen, "+2782" in seen)
+        assertFalse(seen, "4321" in seen)
+        assertTrue(seen, "\"country\":\"ZA\"" in seen)
+    }
+    // endregion
+
     private fun respondWith(body: String, contentType: String?): String? {
         val response = MockResponse().setBody(body)
         contentType?.let { response.setHeader("Content-Type", it) }

@@ -7,6 +7,7 @@ import io.esimplified.sdk.auth.TokenRefresher
 import io.esimplified.sdk.auth.RefreshedTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -39,6 +40,7 @@ internal class SdkAuthInterceptor(
 
     @Volatile private var issuedToken: IssuedToken? = null
     @Volatile private var lastRefreshFailure: RefreshFailure? = null
+    private var abandonedHook: Job? = null
 
     private class IssuedToken(val accessToken: String, val lifetimeSeconds: Long)
 
@@ -281,11 +283,22 @@ internal class SdkAuthInterceptor(
     }
 
     private fun runHook(refresher: TokenRefresher): RefreshedTokens? {
+        abandonedHook?.let { previous ->
+            val finished = runBlocking { withTimeoutOrNull(hookTimeout) { previous.join() } } != null
+            if (!finished) {
+                SdkLog.e("The token hook that timed out earlier is still running — not calling it again")
+                return null
+            }
+            abandonedHook = null
+        }
         val pending = hookScope.async { refresher.refreshTokens() }
         return try {
             runBlocking { withTimeoutOrNull(hookTimeout) { pending.await() } }
         } finally {
-            pending.cancel()
+            if (!pending.isCompleted) {
+                pending.cancel()
+                abandonedHook = pending
+            }
         }
     }
 

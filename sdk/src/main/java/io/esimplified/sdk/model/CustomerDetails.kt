@@ -30,7 +30,9 @@ data class CustomerDetails(
     val marketingConsent: Boolean? = null,
     @SerialName("loyalty_election")
     val loyaltyElection: String? = null
-)
+) {
+    override fun toString(): String = "CustomerDetails(id=$id)"
+}
 
 @Serializable
 data class ProfileResponse(

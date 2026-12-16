@@ -514,11 +514,14 @@ class SdkAuthInterceptorHardeningTest {
         sessionManager.save(authenticated(expiresInSeconds = 3600))
         serve(acceptedAuthorization = "Bearer hook-access")
 
+        val before = LocalDateTime.now()
         val code = execute(clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", Long.MIN_VALUE) }))
+        val after = LocalDateTime.now()
 
         assertEquals(200, code)
         val saved = sessionManager.getAuthState() as Auth.Authenticated
-        assertFalse(saved.expires.isBefore(LocalDateTime.now().minusMinutes(1)))
+        assertFalse("Expiry ${saved.expires} is before $before", saved.expires.isBefore(before))
+        assertFalse("Expiry ${saved.expires} is after $after", saved.expires.isAfter(after))
     }
 
     @Test
@@ -542,7 +545,7 @@ class SdkAuthInterceptorHardeningTest {
         val thrown = runCatching { execute(clientWith(hook { RefreshedTokens("hook-access", "hook-refresh", 3600) })) }
             .exceptionOrNull()
 
-        assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+        assertSaveFailureKeptTheSession(thrown)
     }
 
     @Test
@@ -553,7 +556,58 @@ class SdkAuthInterceptorHardeningTest {
 
         val thrown = runCatching { execute(clientWith(null)) }.exceptionOrNull()
 
+        assertSaveFailureKeptTheSession(thrown)
+    }
+
+    private fun assertSaveFailureKeptTheSession(thrown: Throwable?) {
         assertTrue("Expected an IOException, got $thrown", thrown is IOException)
+        assertFalse("Expected the save failure, got $thrown", thrown is SdkError.AuthenticationRequired)
+        assertEquals("disk full", thrown?.cause?.message)
+        assertEquals(0, sessionManager.authenticationFailures.get())
+        assertEquals("user-123|old-access|old-refresh", savedSession())
+    }
+    // endregion
+
+    // region A hook that is still running after its timeout
+    @Test
+    fun `a hook that ignores its timeout is not called again while it is still running`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer never")
+        val release = CountDownLatch(1)
+        val stuck = hook {
+            release.await(20, TimeUnit.SECONDS)
+            RefreshedTokens("late", "late", 3600)
+        }
+        val client = clientWith(stuck, hookTimeout = 200.milliseconds)
+
+        val first = runCatching { execute(client) }.exceptionOrNull()
+        val second = runCatching { execute(client) }.exceptionOrNull()
+        release.countDown()
+
+        assertTrue("Expected a timeout, got $first", first is IOException && first !is SdkError.AuthenticationRequired)
+        assertTrue("Expected a timeout, got $second", second is IOException && second !is SdkError.AuthenticationRequired)
+        assertEquals(1, hookCalls.get())
+        assertTrue(sessionManager.isAuthenticated())
+    }
+
+    @Test
+    fun `a hook that finished after its timeout is called again on the next request`() {
+        sessionManager.save(authenticated(expiresInSeconds = 3600))
+        serve(acceptedAuthorization = "Bearer hook-access")
+        val slowOnce = CountDownLatch(1)
+        val recovering = hook {
+            if (hookCalls.get() == 1) slowOnce.await(20, TimeUnit.SECONDS)
+            RefreshedTokens("hook-access", "hook-refresh", 3600)
+        }
+        val client = clientWith(recovering, hookTimeout = 200.milliseconds)
+
+        val first = runCatching { execute(client) }.exceptionOrNull()
+        slowOnce.countDown()
+        val second = execute(client)
+
+        assertTrue("Expected a timeout, got $first", first is IOException && first !is SdkError.AuthenticationRequired)
+        assertEquals(200, second)
+        assertEquals(2, hookCalls.get())
     }
     // endregion
 
