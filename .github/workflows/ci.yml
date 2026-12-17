@@ -14,12 +14,22 @@ jobs:
       contents: write
     outputs:
       committed: ${{ steps.commit.outputs.committed }}
+    env:
+      DOCS_BOT_CLIENT_ID: ${{ secrets.DOCS_BOT_CLIENT_ID }}
     steps:
+      - name: Sign in as the docs bot
+        id: bot
+        if: env.DOCS_BOT_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.DOCS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_BOT_PRIVATE_KEY }}
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
           fetch-depth: 0
-          token: ${{ secrets.DOCS_BOT_TOKEN || github.token }}
+          token: ${{ steps.bot.outputs.token || github.token }}
 
       - name: Regenerate the generated documentation
         run: |
