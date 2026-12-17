@@ -1,5 +1,6 @@
 import hashlib
 import html
+import importlib.util
 import json
 import re
 import subprocess
@@ -162,6 +163,33 @@ def check_install_versions(deck, version):
             fail(f"{where}: install line names {other}, but the SDK is {version}")
 
 
+def release_docs():
+    spec = importlib.util.spec_from_file_location("build_release_docs", ROOT / "scripts" / "build-release-docs.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_release_docs(version, changed):
+    docs = release_docs()
+    rebuild = "Run: python3 scripts/build-release-docs.py"
+    target = docs.folder(version)
+    for name in (docs.documentation_name(version), docs.guide_name(version)):
+        if not (target / name).exists():
+            fail(f"docs/releases/{version}/{name} is missing. {rebuild}")
+    stamp = target / "source.sha256"
+    if not stamp.exists() or stamp.read_text().strip() != docs.source_hash():
+        fail(f"docs/releases/{version} was not rebuilt after the docs changed. {rebuild}")
+    index = docs.RELEASES / "README.md"
+    if not index.exists() or f"| {version} |" not in index.read_text():
+        fail(f"docs/releases/README.md does not list {version}. {rebuild}")
+    if changed is None:
+        return
+    for path in sorted(changed):
+        if path.startswith("docs/releases/") and path != "docs/releases/README.md" and not path.startswith(f"docs/releases/{version}/"):
+            fail(f"{path} belongs to a version that is already released: its docs stay as they shipped")
+
+
 def changed_files(base):
     out = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
     return set(out.stdout.split())
@@ -195,8 +223,10 @@ def main():
     if not HASH_FILE.exists() or HASH_FILE.read_text().strip() != source_hash():
         fail(f"docs/{deck['pdf']} was not rebuilt after the guide changed. Run: python3 scripts/build-integration-guide.py")
 
-    if "--base" in sys.argv:
-        changed = changed_files(sys.argv[sys.argv.index("--base") + 1])
+    changed = changed_files(sys.argv[sys.argv.index("--base") + 1]) if "--base" in sys.argv else None
+    check_release_docs(version, changed)
+
+    if changed is not None:
         api_file = "api/EsimplifiedSDK.api" if IOS else "sdk/api/sdk.api"
         if api_file in changed and "SDK_API_REFERENCE.md" not in changed:
             fail(f"{api_file} changed, so the public API changed: update SDK_API_REFERENCE.md in the same pull request")
@@ -208,7 +238,7 @@ def main():
         for problem in problems:
             print(f"  - {problem}")
         sys.exit(1)
-    print(f"Docs match SDK {version}: README, SDK_API_REFERENCE, MIGRATION and the integration guide")
+    print(f"Docs match SDK {version}: README, SDK_API_REFERENCE, MIGRATION, the integration guide and docs/releases/{version}")
 
 
 if __name__ == "__main__":

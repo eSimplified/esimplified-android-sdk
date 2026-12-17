@@ -12,6 +12,8 @@ Kotlin SDK for integrating the eSimplified eSIM platform into Android applicatio
 
 **Integration guide (PDF):** [docs/eSimplified-Android-SDK-integration-guide.pdf](docs/eSimplified-Android-SDK-integration-guide.pdf) shows the journey as slides, from install to a working eSIM store, and ends with a list of every repository.
 
+**Documentation for each release (PDF):** [docs/releases](docs/releases/README.md) has one folder per SDK version, with the full documentation and the integration guide for that version.
+
 That is the version this README describes. It is a major release. Repositories are now properties on `EsimplifiedSdk` and Koin is optional, the default token storage moved to the Android Keystore, errors are one `SdkError` type, and several methods moved or were removed. [MIGRATION.md](MIGRATION.md) lists every breaking change with a before and after.
 
 ## What the SDK covers

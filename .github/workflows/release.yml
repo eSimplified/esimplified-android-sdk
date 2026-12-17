@@ -84,5 +84,6 @@ jobs:
           name: ${{ needs.check.outputs.version }}
           body: ${{ steps.notes.outputs.body }}
           files: |
+            docs/releases/${{ needs.check.outputs.version }}/*.pdf
             build/release-docs/*.pdf
             build/release-docs/*.zip
