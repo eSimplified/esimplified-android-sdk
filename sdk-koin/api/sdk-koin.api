@@ -1,0 +1,4 @@
+public final class io/esimplified/sdk/EsimplifiedSdkKoinKt {
+	public static final fun koinModule (Lio/esimplified/sdk/EsimplifiedSdk;)Lorg/koin/core/module/Module;
+}
+

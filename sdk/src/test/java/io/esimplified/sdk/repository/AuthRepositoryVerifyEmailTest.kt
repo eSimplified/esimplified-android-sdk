@@ -78,7 +78,7 @@ class AuthRepositoryVerifyEmailTest {
         )
 
         val failure = runCatching { authRepository.verifyEmail(email = "a@example.com", code = "000000") }
-            .exceptionOrNull() as SdkError.NetworkError
+            .exceptionOrNull() as SdkError.ApiError
 
         assertTrue(failure.hasApiCode(ApiErrorCode.INVALID_CODE))
         assertEquals("That code is wrong.", failure.message)
@@ -91,7 +91,7 @@ class AuthRepositoryVerifyEmailTest {
         )
 
         val failure = runCatching { authRepository.verifyEmail(email = "a@example.com", code = "000000") }
-            .exceptionOrNull() as SdkError.NetworkError
+            .exceptionOrNull() as SdkError.ApiError
 
         assertTrue(failure.hasApiCode(ApiErrorCode.CODE_EXPIRED))
     }

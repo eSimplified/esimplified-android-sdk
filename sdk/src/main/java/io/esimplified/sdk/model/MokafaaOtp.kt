@@ -8,16 +8,16 @@ object LoyaltyProvider {
     const val MOKAFAA = "mokafaa"
 }
 
+enum class MokafaaOtpPurpose(val value: String) {
+    ENROLLMENT("enrollment"),
+    CHECKOUT("checkout"),
+}
+
 @Serializable
 data class MokafaaOtpInitiateRequest(
     @SerialName("purpose") val purpose: String,
     @SerialName("platform") val platform: String,
 ) {
-
-    object Purpose {
-        const val ENROLLMENT = "enrollment"
-        const val CHECKOUT = "checkout"
-    }
 
     object Platform {
         const val ANDROID = "android"

@@ -1,0 +1,17 @@
+<section id="ref1" data-transition="fade">
+<p class="eyebrow">REFERENCE · 1 OF 3</p>
+<h2>Every repository: account, catalogue and payments</h2>
+<p class="sub">Each one is a property of the SDK, for example EsimplifiedSdk.authRepository.</p>
+<table class="ref">
+<tr><th style="width:24%">Repository</th><th style="width:26%">What it is for</th><th>Main calls</th></tr>
+<tr><td>AuthRepository</td><td>Sign-up, sign-in and passwords</td><td>register, login, signInWithGoogle, logout, verifyEmail, forgotPassword, resetPassword, changePassword, deleteProfile</td></tr>
+<tr><td>PhoneVerificationRepository</td><td>Confirming a phone number by code</td><td>sendCode, verifyCode</td></tr>
+<tr><td>CountryRepository</td><td>Destinations to browse and search</td><td>getCountries, getPopularCountries, search</td></tr>
+<tr><td>PackagesRepository</td><td>Plans, top-up plans and stock</td><td>getPackagesPage, getTopUpPackages, checkStock</td></tr>
+<tr><td>PaymentsRepository</td><td>Payments and saved cards</td><td>getPaymentIntent, startSmartPayPayment, getPaymentMethods, payWithStoredPaymentMethod, deletePaymentMethod</td></tr>
+<tr><td>OrdersRepository</td><td>Orders, invoices and waiting for an order</td><td>getOrderDetails, getOrderHistory, awaitSettlement, getOrderInvoice, trackOrder</td></tr>
+</table>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>These three slides list all eighteen repositories so a team can see what else the SDK offers beyond the store. The calls shown are the main ones, not every one. Calls that read saved data also come in a version ending in Result, which never throws for a network failure and tells you why the data is old. SDK_API_REFERENCE.md in the SDK’s GitHub repository has every call with its exact inputs and outputs.</aside>
+</section>

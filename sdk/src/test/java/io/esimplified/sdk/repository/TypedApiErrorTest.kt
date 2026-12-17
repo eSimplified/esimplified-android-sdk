@@ -52,10 +52,10 @@ class TypedApiErrorTest {
             MockResponse().setResponseCode(400).setBody("""{"detail":"Voucher code is not valid."}""")
         )
 
-        val failure = VouchersRepositoryImpl(apiService).redeemVoucher("NOPE").exceptionOrNull()
+        val failure = runCatching { VouchersRepositoryImpl(apiService).redeemVoucher("NOPE") }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(400, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(400, (failure as SdkError.ApiError).statusCode)
         assertEquals("Voucher code is not valid.", failure.message)
     }
 
@@ -69,8 +69,8 @@ class TypedApiErrorTest {
             NotificationRepositoryImpl(apiService).getSettings()
         }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(422, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(422, (failure as SdkError.ApiError).statusCode)
         assertEquals("Notifications are disabled.", failure.message)
     }
 
@@ -83,8 +83,8 @@ class TypedApiErrorTest {
         val result = CountryRepositoryImpl(apiService, SdkCache()).getCountriesResult()
 
         val failure = result.failure
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(503, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(503, (failure as SdkError.ApiError).statusCode)
         assertEquals("Upstream is down.", failure.message)
         assertFalse(failure.isOffline)
     }
@@ -95,7 +95,7 @@ class TypedApiErrorTest {
             MockResponse().setResponseCode(400).setBody("""{"voucher_code":["This field is required."]}""")
         )
 
-        val failure = VouchersRepositoryImpl(apiService).redeemVoucher("").exceptionOrNull()
+        val failure = runCatching { VouchersRepositoryImpl(apiService).redeemVoucher("") }.exceptionOrNull()
 
         assertEquals("Voucher code: This field is required.", failure?.message)
     }
@@ -110,22 +110,61 @@ class TypedApiErrorTest {
             NotificationRepositoryImpl(apiService).getSettings()
         }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertEquals(500, (failure as SdkError.NetworkError).statusCode)
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(500, (failure as SdkError.ApiError).statusCode)
         assertNotNull(failure.message)
         assertTrue("Expected a non-empty message", failure.message!!.isNotEmpty())
     }
 
     @Test
-    fun `an http failure with a body that is not json still carries a message`() = runTest {
-        mockWebServer.enqueue(MockResponse().setResponseCode(502).setBody("<html>bad gateway</html>"))
+    fun `an http failure with an html page carries the status text and not the page`() = runTest {
+        mockWebServer.enqueue(
+            MockResponse().setStatus("HTTP/1.1 502 Bad Gateway").setBody("<html>the gateway's own page</html>")
+        )
 
         val failure = runCatching {
             NotificationRepositoryImpl(apiService).getSettings()
         }.exceptionOrNull()
 
-        assertTrue("Expected a NetworkError, got $failure", failure is SdkError.NetworkError)
-        assertTrue("Expected a non-empty message", failure!!.message!!.isNotEmpty())
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(502, (failure as SdkError.ApiError).statusCode)
+        assertEquals("Bad Gateway", failure.message)
+    }
+
+    @Test
+    fun `an http failure served as text html carries the status text even when it does not start with a tag`() = runTest {
+        mockWebServer.enqueue(
+            MockResponse()
+                .setStatus("HTTP/1.1 502 Bad Gateway")
+                .setHeader("Content-Type", "text/html; charset=utf-8")
+                .setBody("upstream connect error <b>10.0.3.7:8443</b>")
+        )
+
+        val failure = runCatching {
+            NotificationRepositoryImpl(apiService).getSettings()
+        }.exceptionOrNull()
+
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(502, (failure as SdkError.ApiError).statusCode)
+        assertEquals("Bad Gateway", failure.message)
+    }
+
+    @Test
+    fun `an http failure with a plain text body carries that text`() = runTest {
+        mockWebServer.enqueue(
+            MockResponse()
+                .setStatus("HTTP/1.1 503 Service Unavailable")
+                .setHeader("Content-Type", "text/plain")
+                .setBody("Back in five minutes\n")
+        )
+
+        val failure = runCatching {
+            NotificationRepositoryImpl(apiService).getSettings()
+        }.exceptionOrNull()
+
+        assertTrue("Expected an ApiError, got $failure", failure is SdkError.ApiError)
+        assertEquals(503, (failure as SdkError.ApiError).statusCode)
+        assertEquals("Back in five minutes", failure.message)
     }
 
     @Test

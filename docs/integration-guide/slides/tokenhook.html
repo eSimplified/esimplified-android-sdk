@@ -1,0 +1,17 @@
+<section id="tokenhook" data-transition="fade">
+<p class="eyebrow">STORE · STEP 3 · YOUR OWN SIGN-IN</p>
+<h2>Your own accounts? Renew tokens on your server</h2>
+<div class="row">
+<div class="col wide">
+<p class="code">class YourTokens : TokenRefresher {<br>&#160;&#160;override suspend fun refreshTokens():<br>&#160;&#160;&#160;&#160;&#160;&#160;RefreshedTokens {<br>&#160;&#160;&#160;&#160;val t = yourServer.renewEsimSession()&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br>&#160;&#160;&#160;&#160;return RefreshedTokens(<br>&#160;&#160;&#160;&#160;&#160;&#160;accessToken = t.accessToken,<br>&#160;&#160;&#160;&#160;&#160;&#160;refreshToken = t.refreshToken,<br>&#160;&#160;&#160;&#160;&#160;&#160;expiresInSeconds = t.expiresIn)<br>&#160;&#160;}<br>}<br><br>EsimplifiedSdk.initialize(<br>&#160;&#160;context = this,<br>&#160;&#160;config = config,<br>&#160;&#160;tokenRefresher = YourTokens())&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 2</span></p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt">Your server asks eSimplified for the customer’s new tokens. The SDK calls this when a token runs out or is refused, once for all waiting requests, and waits up to 60 seconds.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">Leave <b>tokenRefresher</b> out and the SDK renews tokens by itself.</p></div>
+<p class="tip">Offline, a timeout or a server error keeps the customer signed in. A refusal (400, 401 or 403), any other error or an empty token signs them out.</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>Use this when customers sign in with your own accounts and your server, not the app, holds their eSimplified session. The hook replaces the SDK’s own refresh everywhere. Throw an IOException when your server cannot be reached, so the customer stays signed in and the next request tries again. Throw SdkError.AuthenticationRequired when your server has ended the session, and the SDK signs the customer out.</aside>
+</section>

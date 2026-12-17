@@ -2,9 +2,10 @@ package io.esimplified.sdk.repository
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import io.esimplified.sdk.model.MokafaaOtpInitiateRequest
+import io.esimplified.sdk.model.MokafaaOtpPurpose
 import io.esimplified.sdk.model.MokafaaOtpValidateResponse
 import io.esimplified.sdk.network.ApiService
-import io.esimplified.sdk.network.LoyaltyApiException
+import io.esimplified.sdk.network.SdkError
 import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.impl.LoyaltyRepositoryImpl
 import kotlinx.coroutines.test.runTest
@@ -58,7 +59,7 @@ class LoyaltyRepositoryImplTest {
             )
         )
 
-        val response = repository.initiateMokafaaOtp(MokafaaOtpInitiateRequest.Purpose.ENROLLMENT)
+        val response = repository.initiateMokafaaOtp(MokafaaOtpPurpose.ENROLLMENT)
 
         assertEquals("session-1", response.sessionId)
         assertEquals("2026-06-11T10:05:00.000Z", response.expiresAt)
@@ -141,7 +142,7 @@ class LoyaltyRepositoryImplTest {
             )
         )
 
-        val response = repository.initiateMokafaaOtp(MokafaaOtpInitiateRequest.Purpose.ENROLLMENT)
+        val response = repository.initiateMokafaaOtp(MokafaaOtpPurpose.ENROLLMENT)
 
         assertEquals("+966 5* *** **89", response.maskedPhoneNumber)
     }
@@ -154,7 +155,7 @@ class LoyaltyRepositoryImplTest {
             )
         )
 
-        val response = repository.initiateMokafaaOtp(MokafaaOtpInitiateRequest.Purpose.ENROLLMENT)
+        val response = repository.initiateMokafaaOtp(MokafaaOtpPurpose.ENROLLMENT)
 
         assertNull(response.maskedPhoneNumber)
     }
@@ -169,8 +170,8 @@ class LoyaltyRepositoryImplTest {
 
         try {
             repository.validateMokafaaOtp(sessionId = "session-1", otp = "1234", points = 500)
-            fail("Expected LoyaltyApiException")
-        } catch (e: LoyaltyApiException) {
+            fail("Expected SdkError.ApiError")
+        } catch (e: SdkError.ApiError) {
             assertEquals("الرصيد غير كافٍ", e.message)
         }
     }
@@ -183,10 +184,10 @@ class LoyaltyRepositoryImplTest {
         )
 
         try {
-            repository.initiateMokafaaOtp(MokafaaOtpInitiateRequest.Purpose.CHECKOUT)
-            fail("Expected LoyaltyApiException")
-        } catch (e: LoyaltyApiException) {
-            assertEquals(400, e.httpCode)
+            repository.initiateMokafaaOtp(MokafaaOtpPurpose.CHECKOUT)
+            fail("Expected SdkError.ApiError")
+        } catch (e: SdkError.ApiError) {
+            assertEquals(400, e.statusCode)
             assertEquals(backendMessage, e.message)
         }
     }
@@ -197,9 +198,9 @@ class LoyaltyRepositoryImplTest {
 
         try {
             repository.validateMokafaaOtp(sessionId = "session-1", otp = "1234", points = 10)
-            fail("Expected LoyaltyApiException")
-        } catch (e: LoyaltyApiException) {
-            assertEquals(503, e.httpCode)
+            fail("Expected SdkError.ApiError")
+        } catch (e: SdkError.ApiError) {
+            assertEquals(503, e.statusCode)
         }
     }
 

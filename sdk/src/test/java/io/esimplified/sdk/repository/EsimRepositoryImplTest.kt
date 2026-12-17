@@ -1,5 +1,6 @@
 package io.esimplified.sdk.repository
 
+import io.esimplified.sdk.network.SdkError
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.network.SdkCache
@@ -301,10 +302,10 @@ class EsimRepositoryImplTest {
 
     // region Set primary
     @Test
-    fun `updateEsimPrimaryStatus sends the is_primary field`() = runTest {
+    fun `updateEsim with isPrimary sends the is_primary field`() = runTest {
         enqueueUpdateAccepted()
 
-        repo().updateEsimPrimaryStatus(iccid = "8931", isPrimary = true)
+        repo().updateEsim(iccid = "8931", isPrimary = true)
 
         val request = mockWebServer.takeRequest()
         assertEquals("PUT", request.method)
@@ -314,16 +315,16 @@ class EsimRepositoryImplTest {
     }
 
     @Test
-    fun `updateEsimPrimaryStatus can clear the primary flag`() = runTest {
+    fun `updateEsim with isPrimary can clear the primary flag`() = runTest {
         enqueueUpdateAccepted()
 
-        repo().updateEsimPrimaryStatus(iccid = "8931", isPrimary = false)
+        repo().updateEsim(iccid = "8931", isPrimary = false)
 
         assertEquals("""{"is_primary":false}""", mockWebServer.takeRequest().body.readUtf8())
     }
 
     @Test
-    fun `updateEsimPrimaryStatus drops every eSIM list and that detail entry`() = runTest {
+    fun `updateEsim with isPrimary drops every eSIM list and that detail entry`() = runTest {
         cache.set("esims_false_legacytrue_primaryany_qrfalse", listOf("active"))
         cache.set("esims_true_legacyfalse_primarytrue_qrfalse", listOf("archived"))
         cache.set("esim_details_8931_qrfalse", "details")
@@ -331,7 +332,7 @@ class EsimRepositoryImplTest {
         cache.set("countries_all", listOf("ZA"))
         enqueueUpdateAccepted()
 
-        repo().updateEsimPrimaryStatus(iccid = "8931", isPrimary = true)
+        repo().updateEsim(iccid = "8931", isPrimary = true)
 
         assertNull(cache.getExpired<List<String>>("esims_false_legacytrue_primaryany_qrfalse"))
         assertNull(cache.getExpired<List<String>>("esims_true_legacyfalse_primarytrue_qrfalse"))
@@ -403,7 +404,7 @@ class EsimRepositoryImplTest {
         enqueueUpdateFailure(500, """{"message":"Another eSIM is already primary"}""")
 
         val error = runCatching {
-            repo().updateEsimPrimaryStatus(iccid = "8931", isPrimary = true)
+            repo().updateEsim(iccid = "8931", isPrimary = true)
         }.exceptionOrNull()
 
         assertEquals("Another eSIM is already primary", error?.message)
@@ -419,23 +420,33 @@ class EsimRepositoryImplTest {
     }
 
     @Test
-    fun `a 200 whose message is not the success message throws that message`() = runTest {
+    fun `a success message in another language is a success`() = runTest {
         mockWebServer.enqueue(
-            MockResponse().setResponseCode(200).setBody("""{"message":"eSIM was not updated"}""")
+            MockResponse().setResponseCode(200).setBody("""{"message":"eSIM wurde erfolgreich aktualisiert"}""")
         )
 
         val error = runCatching { repo().updateEsim(iccid = "8931", name = "Trip") }.exceptionOrNull()
 
-        assertEquals("eSIM was not updated", error?.message)
+        assertNull(error)
     }
 
     @Test
-    fun `a 200 with no body throws because the update was not confirmed`() = runTest {
+    fun `a 200 with no body is a success`() = runTest {
         mockWebServer.enqueue(MockResponse().setResponseCode(200))
 
         val error = runCatching { repo().updateEsim(iccid = "8931", name = "Trip") }.exceptionOrNull()
 
-        assertEquals("The update did not succeed", error?.message)
+        assertNull(error)
+    }
+
+    @Test
+    fun `a refusal with a 400 and a detail throws that detail`() = runTest {
+        enqueueUpdateFailure(400, """{"detail":"No payment method found for Auto Top Up. Please Top Up the eSIM and enable Auto Top Up"}""")
+
+        val error = runCatching { repo().updateEsim(iccid = "8931", isAutoTopUp = true) }.exceptionOrNull()
+
+        assertEquals(400, (error as? SdkError.ApiError)?.statusCode)
+        assertEquals("No payment method found for Auto Top Up. Please Top Up the eSIM and enable Auto Top Up", error?.message)
     }
 
     @Test

@@ -3,6 +3,7 @@ package io.esimplified.sdk.repository
 import io.esimplified.sdk.model.KredsLoyaltyBalanceResponse
 import io.esimplified.sdk.model.KredsQuoteResponse
 import io.esimplified.sdk.model.MokafaaOtpInitiateRequest
+import io.esimplified.sdk.model.MokafaaOtpPurpose
 import io.esimplified.sdk.model.MokafaaOtpInitiateResponse
 import io.esimplified.sdk.model.MokafaaOtpValidateResponse
 import kotlin.time.Duration
@@ -22,13 +23,13 @@ interface LoyaltyRepository {
         forceRefresh: Boolean = true,
         cacheTTL: Duration = KREDS_BALANCE_TTL,
     ): RepositoryResult<KredsLoyaltyBalanceResponse?> =
-        RepositoryResult(getLoyaltyBalance(forceRefresh, cacheTTL))
+        nullableResultOf { getLoyaltyBalance(forceRefresh, cacheTTL) }
     // endregion
 
     suspend fun getKredsQuote(packageTypeId: Int, loyaltyPointsAmount: Double): KredsQuoteResponse
     suspend fun getMokafaaQuote(packageTypeId: Int, loyaltyPointsToUse: Int): KredsQuoteResponse
     suspend fun initiateMokafaaOtp(
-        purpose: String,
+        purpose: MokafaaOtpPurpose,
         platform: String = MokafaaOtpInitiateRequest.Platform.ANDROID,
     ): MokafaaOtpInitiateResponse
 

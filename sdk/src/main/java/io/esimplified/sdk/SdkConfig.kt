@@ -22,7 +22,6 @@ data class SdkConfig internal constructor(
     val enableLogging: Boolean,
     val customHeadersProvider: (() -> Map<String, String>)?,
     val enableCaching: Boolean = true,
-    val defaultCacheTtlSeconds: Long = 3600,
     val logger: SdkLogger? = null,
 ) {
     constructor(
@@ -35,7 +34,6 @@ data class SdkConfig internal constructor(
         enableLogging: Boolean = false,
         customHeadersProvider: (() -> Map<String, String>)? = null,
         enableCaching: Boolean = true,
-        defaultCacheTtlSeconds: Long = 3600,
         logger: SdkLogger? = null,
     ) : this(
         environment,
@@ -48,9 +46,12 @@ data class SdkConfig internal constructor(
         enableLogging,
         customHeadersProvider,
         enableCaching,
-        defaultCacheTtlSeconds,
         logger,
     )
+
+    override fun toString(): String =
+        "SdkConfig(environment=$environment, clientName=$clientName, apiVersion=$apiVersion, " +
+            "enableLogging=$enableLogging, enableCaching=$enableCaching)"
 
     internal val baseUrl: String get() = baseUrlOverride
         ?: environment?.baseUrl(clientName ?: error("SdkConfig requires a clientName"))

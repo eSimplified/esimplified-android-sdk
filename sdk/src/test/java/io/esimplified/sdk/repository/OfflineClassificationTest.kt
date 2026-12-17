@@ -76,7 +76,7 @@ class OfflineClassificationTest {
 
     @Test
     fun `an existing SdkError is passed through unchanged`() {
-        val original = SdkError.NetworkError(statusCode = 500, message = "server exploded")
+        val original = SdkError.ApiError(statusCode = 500, message = "server exploded")
 
         assertTrue(original.asSdkError() === original)
         assertFalse(original.asSdkError().isOffline)

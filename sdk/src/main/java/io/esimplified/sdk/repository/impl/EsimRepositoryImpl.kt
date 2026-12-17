@@ -8,6 +8,7 @@ import io.esimplified.sdk.network.ApiErrorMessage
 import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.RepositoryResult
+import io.esimplified.sdk.repository.apiRead
 import io.esimplified.sdk.repository.apiRejection
 import io.esimplified.sdk.repository.cachedListResult
 import io.esimplified.sdk.repository.cachedResult
@@ -133,7 +134,7 @@ internal class EsimRepositoryImpl(
         isAutoTopUp: Boolean?,
         isArchived: Boolean?,
         isPrimary: Boolean?
-    ) {
+    ) = apiRead {
         invalidateEsimCaches(iccid)
         val response = apiService.updateEsim(
             id = iccid,
@@ -149,10 +150,6 @@ internal class EsimRepositoryImpl(
                 ApiErrorMessage.parse(ApiErrorMessage.body(response.errorBody())),
                 statusCode = response.code(),
             )
-        }
-        val message = ApiErrorMessage.parseOrNull(ApiErrorMessage.body(response.body()))
-        if (message != UPDATE_SUCCEEDED_MESSAGE) {
-            throw apiRejection(message, UPDATE_FAILED_MESSAGE)
         }
     }
     // endregion
@@ -215,7 +212,5 @@ internal class EsimRepositoryImpl(
         const val UNSET_SHOW_LEGACY = "unset"
         const val LIST_ORDER_BY = "-assigned_date"
         const val LIST_LIMIT = 1000
-        const val UPDATE_SUCCEEDED_MESSAGE = "eSIM updated successfully"
-        const val UPDATE_FAILED_MESSAGE = "The update did not succeed"
     }
 }

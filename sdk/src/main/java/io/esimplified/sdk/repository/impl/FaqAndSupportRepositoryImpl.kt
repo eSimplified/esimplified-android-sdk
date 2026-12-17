@@ -8,6 +8,8 @@ import io.esimplified.sdk.repository.FaqAndSupportRepository
 import io.esimplified.sdk.repository.RepositoryResult
 import io.esimplified.sdk.repository.cachedListResult
 import io.esimplified.sdk.repository.cachedResult
+import io.esimplified.sdk.repository.listOrThrow
+import io.esimplified.sdk.repository.valueOrThrow
 import kotlin.time.Duration
 
 internal class FaqAndSupportRepositoryImpl(
@@ -20,7 +22,7 @@ internal class FaqAndSupportRepositoryImpl(
         countryNameSlug: String,
         forceRefresh: Boolean,
         cacheTTL: Duration,
-    ): List<Faq> = fetchDestinationFaqsResult(countryNameSlug, forceRefresh, cacheTTL).value
+    ): List<Faq> = fetchDestinationFaqsResult(countryNameSlug, forceRefresh, cacheTTL).listOrThrow()
 
     override suspend fun fetchDestinationFaqsResult(
         countryNameSlug: String,
@@ -33,6 +35,12 @@ internal class FaqAndSupportRepositoryImpl(
     // endregion
 
     // region Terms
+    override suspend fun fetchTerms(
+        language: String,
+        forceRefresh: Boolean,
+        cacheTTL: Duration,
+    ): ContentDocument = fetchTermsResult(language, forceRefresh, cacheTTL).valueOrThrow()
+
     override suspend fun fetchTermsResult(
         language: String,
         forceRefresh: Boolean,
@@ -44,6 +52,12 @@ internal class FaqAndSupportRepositoryImpl(
     // endregion
 
     // region Privacy
+    override suspend fun fetchPrivacy(
+        language: String,
+        forceRefresh: Boolean,
+        cacheTTL: Duration,
+    ): ContentDocument = fetchPrivacyResult(language, forceRefresh, cacheTTL).valueOrThrow()
+
     override suspend fun fetchPrivacyResult(
         language: String,
         forceRefresh: Boolean,
@@ -55,6 +69,12 @@ internal class FaqAndSupportRepositoryImpl(
     // endregion
 
     // region FAQs
+    override suspend fun fetchFaqs(
+        language: String,
+        forceRefresh: Boolean,
+        cacheTTL: Duration,
+    ): ContentDocument = fetchFaqsResult(language, forceRefresh, cacheTTL).valueOrThrow()
+
     override suspend fun fetchFaqsResult(
         language: String,
         forceRefresh: Boolean,

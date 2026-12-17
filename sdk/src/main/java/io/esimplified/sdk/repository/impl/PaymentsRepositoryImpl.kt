@@ -1,5 +1,7 @@
 package io.esimplified.sdk.repository.impl
 
+import io.esimplified.sdk.network.SdkError
+
 import io.esimplified.sdk.repository.PaymentsRepository
 
 import io.esimplified.sdk.auth.Auth
@@ -10,12 +12,13 @@ import io.esimplified.sdk.model.DeletePaymentMethodResponse
 import io.esimplified.sdk.model.PaymentRequest
 import io.esimplified.sdk.model.PaymentResponse
 import io.esimplified.sdk.model.SavedPaymentMethod
+import io.esimplified.sdk.model.TransactionType
 import io.esimplified.sdk.model.VerifyPaymentMethodRequest
 import io.esimplified.sdk.network.ApiErrorMessage
 import io.esimplified.sdk.network.ApiService
-import io.esimplified.sdk.network.PaymentApiException
+import io.esimplified.sdk.repository.apiRead
 import io.esimplified.sdk.repository.apiRejection
-import io.esimplified.sdk.repository.asNetworkError
+import io.esimplified.sdk.repository.asApiError
 import io.esimplified.sdk.repository.orNullIfBlank
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
@@ -28,13 +31,13 @@ internal class PaymentsRepositoryImpl(
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     // region Payments
-    override suspend fun getPaymentIntent(request: PaymentRequest): PaymentResponse {
+    override suspend fun getPaymentIntent(request: PaymentRequest): PaymentResponse = apiRead {
         try {
             val response = apiService.getCheckoutPaymentIntent(request)
             if (response.detail != null && response.transaction == null) {
                 throw apiRejection(response.detail)
             }
-            return response
+            response
         } catch (e: HttpException) {
             val errorBody = ApiErrorMessage.body(e)
             val parsed = errorBody?.let {
@@ -45,22 +48,22 @@ internal class PaymentsRepositoryImpl(
                 }
             }
             if (parsed?.type != null) {
-                throw PaymentApiException(e.code(), parsed.type, parsed.message ?: parsed.detail)
+                throw SdkError.ApiError(
+                    statusCode = e.code(),
+                    message = parsed.message ?: parsed.detail ?: ApiErrorMessage.FALLBACK,
+                    apiCode = parsed.type,
+                )
             }
-            throw e.asNetworkError(parsed?.detail, errorBody)
+            throw e.asApiError(parsed?.detail, errorBody)
         }
     }
     // endregion
 
     // region Saved payment methods
     override suspend fun getPaymentMethods(discountCode: String?): List<SavedPaymentMethod> =
-        try {
-            apiService.getPaymentMethods(discountCode = discountCode.orNullIfBlank())
-        } catch (e: HttpException) {
-            throw e.asNetworkError()
-        }
+        apiRead { apiService.getPaymentMethods(discountCode = discountCode.orNullIfBlank()) }
 
-    override suspend fun deletePaymentMethod(paymentMethodId: String): DeletePaymentMethodResponse {
+    override suspend fun deletePaymentMethod(paymentMethodId: String): DeletePaymentMethodResponse = apiRead {
         val response = apiService.deletePaymentMethod(paymentMethodId = paymentMethodId)
         if (!response.isSuccessful) {
             val errorBody = ApiErrorMessage.body(response.errorBody())
@@ -70,40 +73,34 @@ internal class PaymentsRepositoryImpl(
                 apiCode = ApiErrorMessage.code(errorBody),
             )
         }
-        return response.body() ?: DeletePaymentMethodResponse()
+        response.body() ?: DeletePaymentMethodResponse()
     }
 
     override suspend fun createPaymentMethodSetupIntent(): PaymentMethodSetupIntent =
-        try {
-            apiService.createPaymentMethodSetupIntent()
-        } catch (e: HttpException) {
-            throw e.asNetworkError()
-        }
+        apiRead { apiService.createPaymentMethodSetupIntent() }
 
     override suspend fun verifyPaymentMethod(
         paymentMethodId: String,
         discountCode: String,
     ): SavedPaymentMethod =
-        try {
+        apiRead {
             apiService.verifyPaymentMethod(
                 VerifyPaymentMethodRequest(
                     paymentMethodId = paymentMethodId,
                     discountCode = discountCode,
                 )
             )
-        } catch (e: HttpException) {
-            throw e.asNetworkError()
         }
 
     override suspend fun payWithStoredPaymentMethod(
         paymentMethodId: String,
-        transactionType: String,
+        transactionType: TransactionType,
         packageTypeId: Int,
         iccid: String?,
         discountCode: String?,
     ): PaymentResponse = getPaymentIntent(
         PaymentRequest(
-            type = transactionType,
+            type = transactionType.value,
             iccid = iccid,
             customer = CustomerDetails(email = userEmail()),
             packageTypeId = packageTypeId,
@@ -114,14 +111,14 @@ internal class PaymentsRepositoryImpl(
     )
 
     override suspend fun startSmartPayPayment(
-        transactionType: String,
+        transactionType: TransactionType,
         packageTypeId: Int,
         iccid: String?,
         loyaltyPointsAmount: Double?,
         redirectUrl: String,
     ): PaymentResponse = getPaymentIntent(
         PaymentRequest(
-            type = transactionType,
+            type = transactionType.value,
             iccid = iccid,
             customer = CustomerDetails(email = userEmail()),
             packageTypeId = packageTypeId,

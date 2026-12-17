@@ -1,7 +1,5 @@
 package io.esimplified.sdk.repository
 
-import io.esimplified.sdk.model.Destination
-import io.esimplified.sdk.model.UserLocationResponse
 import io.esimplified.sdk.model.Country
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -14,12 +12,6 @@ interface CountryRepository {
         cacheTTL: Duration = COUNTRIES_TTL,
     ): List<Country>
 
-    suspend fun getCountriesBy(
-        destination: Destination,
-        forceRefresh: Boolean = false,
-        cacheTTL: Duration = COUNTRIES_TTL,
-    ): List<Country>
-
     suspend fun getPopularCountries(
         forceRefresh: Boolean = false,
         cacheTTL: Duration = COUNTRIES_TTL,
@@ -27,7 +19,6 @@ interface CountryRepository {
 
     suspend fun search(query: String): List<Country>
 
-    suspend fun getUserLocation(): UserLocationResponse
     // endregion
 
     // region Result reads
@@ -35,20 +26,13 @@ interface CountryRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = COUNTRIES_TTL,
     ): RepositoryResult<List<Country>> =
-        RepositoryResult(getPopularCountries(forceRefresh, cacheTTL))
+        listResultOf { getPopularCountries(forceRefresh, cacheTTL) }
 
     suspend fun getCountriesResult(
         forceRefresh: Boolean = false,
         cacheTTL: Duration = COUNTRIES_TTL,
     ): RepositoryResult<List<Country>> =
-        RepositoryResult(getCountries(forceRefresh, cacheTTL))
-
-    suspend fun getCountriesByResult(
-        destination: Destination,
-        forceRefresh: Boolean = false,
-        cacheTTL: Duration = COUNTRIES_TTL,
-    ): RepositoryResult<List<Country>> =
-        RepositoryResult(getCountriesBy(destination, forceRefresh, cacheTTL))
+        listResultOf { getCountries(forceRefresh, cacheTTL) }
     // endregion
 
     // region Cache

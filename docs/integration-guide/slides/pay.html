@@ -1,0 +1,18 @@
+<section id="pay" data-transition="fade">
+<p class="eyebrow">STORE · STEP 4</p>
+<h2>Take the payment</h2>
+<div class="row">
+<div class="col wide">
+<p class="code">val payment = payments.getPaymentIntent(<br>&#160;&#160;PaymentRequest(<br>&#160;&#160;&#160;&#160;type = PaymentRequest.Type.BUY,&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br>&#160;&#160;&#160;&#160;iccid = null,<br>&#160;&#160;&#160;&#160;customer = customer.details(),<br>&#160;&#160;&#160;&#160;packageTypeId = plan.packageTypeId.toInt(),<br>&#160;&#160;&#160;&#160;paymentMethod = PaymentRequest.Method.STRIPE_INTENT,<br>&#160;&#160;&#160;&#160;autoTopUp = false,<br>&#160;&#160;&#160;&#160;savePaymentMethod = true))<br>val tx = payment.transaction ?: return<br><br><span class="cm">// Hand these to the Stripe Android SDK</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 2</span><br><span class="cm">// tx.publishableKey, tx.uri,</span><br><span class="cm">// tx.ephemeralKey, tx.customerRef</span></p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt">The SDK asks the platform to create the payment for the chosen plan.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">Your app shows Stripe’s payment sheet with these four values. <b>tx.uri</b> is the Stripe client secret.</p></div>
+<p class="callout">If <b>tx.zeroCharge</b> is true, nothing is owed. Skip Stripe and go straight to step 5.</p>
+<p class="tip">Card details never pass through the SDK or your servers.</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>This is the first handoff. The SDK creates the payment and returns what Stripe needs; your app adds the Stripe Android SDK and presents its payment sheet. Here “payments” is a PaymentsRepository and “customer” is login(…).user from the sign-in slide; customer.details() needs the import io.esimplified.sdk.model.Customer.Companion.details. Keep tx.orderId: the next step uses it. If you prefer a hosted checkout page instead of Stripe, startSmartPayPayment returns a web address to open in a Custom Tab.</aside>
+</section>

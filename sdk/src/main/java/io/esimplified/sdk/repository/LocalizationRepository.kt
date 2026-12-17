@@ -12,7 +12,7 @@ interface LocalizationRepository {
         include: LocalizationInclude? = null,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = LOCALIZATION_TTL,
-    ): Localization = fetchLocalizationResult(include, forceRefresh, cacheTTL).value
+    ): Localization
     // endregion
 
     // region Result reads

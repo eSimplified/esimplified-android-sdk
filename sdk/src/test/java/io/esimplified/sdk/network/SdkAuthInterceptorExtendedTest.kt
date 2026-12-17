@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.IOException
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 
 class SdkAuthInterceptorExtendedTest {
 
@@ -114,6 +115,31 @@ class SdkAuthInterceptorExtendedTest {
     }
 
     @Test
+    fun `the retry after a refresh sends the provider's accept-currency and accept-language once`() {
+        sessionManager.save(authenticated(accessToken = "stale", preferredCurrency = "USD", preferredLanguage = "en"))
+        mockWebServer.enqueue(MockResponse().setResponseCode(401))
+        mockWebServer.enqueue(
+            MockResponse().setBody("""{"access_token":"fresh","refresh_token":"ref-2","expires_in":3600}""")
+        )
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val client = buildClient(customHeaders = {
+            mapOf("accept-currency" to "OMR", "accept-language" to "ar")
+        })
+
+        val code = client.newCall(Request.Builder().url(mockWebServer.url("/api/x")).build()).execute().use { it.code }
+        assertEquals(200, code)
+        val first = requireNotNull(mockWebServer.takeRequest(5, TimeUnit.SECONDS)) { "first attempt never arrived" }
+        requireNotNull(mockWebServer.takeRequest(5, TimeUnit.SECONDS)) { "refresh never arrived" }
+        val retried = requireNotNull(mockWebServer.takeRequest(5, TimeUnit.SECONDS)) { "retry never arrived" }
+
+        assertEquals("first attempt", listOf("OMR"), first.headers.values("accept-currency"))
+        assertEquals("first attempt", listOf("ar"), first.headers.values("accept-language"))
+        assertEquals("Bearer fresh", retried.getHeader("authorization"))
+        assertEquals("retry", listOf("OMR"), retried.headers.values("accept-currency"))
+        assertEquals("retry", listOf("ar"), retried.headers.values("accept-language"))
+    }
+
+    @Test
     fun `customHeadersProvider exception is silently ignored`() {
         mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
         val client = buildClient(customHeaders = {
@@ -170,8 +196,8 @@ class SdkAuthInterceptorExtendedTest {
     }
 
     @Test
-    fun `SdkError NetworkError carries status code and the bare server message`() {
-        val error = SdkError.NetworkError(statusCode = 422, message = "validation failed")
+    fun `SdkError ApiError carries status code and the bare server message`() {
+        val error = SdkError.ApiError(statusCode = 422, message = "validation failed")
         assertEquals(422, error.statusCode)
         assertEquals("validation failed", error.message)
     }

@@ -1,0 +1,30 @@
+<section id="prerequisites" data-transition="fade">
+<p class="eyebrow">BEFORE YOU START</p>
+<h2>Two things to have ready</h2>
+<div class="row">
+<div class="card col">
+<h3>Your project</h3>
+<ul>
+<li>Android 8.0 (API 26) or newer</li>
+<li>Kotlin 2.1 or newer</li>
+<li>Java 17</li>
+<li>The internet permission</li>
+</ul>
+<p class="callout">No other libraries needed. If your app uses Koin, an optional extra puts the SDK into it.</p>
+</div>
+<div class="card col wide">
+<h3>From eSimplified</h3>
+<table>
+<tr><th style="width:38%">You receive</th><th>What it is for</th></tr>
+<tr><td>Client name</td><td>Identifies your brand and forms your API address</td></tr>
+<tr><td>Client ID and client secret</td><td>Prove the calls come from your app</td></tr>
+<tr><td>AWS WAF token</td><td>Sent with every request to pass the firewall</td></tr>
+<tr><td>Environment</td><td>Staging to build, production to go live</td></tr>
+</table>
+<p class="txt">Ask your eSimplified contact, or email support@esimplified.io.</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>The four values on the right are issued per client. Treat the client secret and the WAF token as secrets: do not type them into the app’s code, because they can be read out of a shipped app. The next slides show the recommended way to load them at launch. Koin is optional: the install slide shows the extra line for apps that already use it.</aside>
+</section>

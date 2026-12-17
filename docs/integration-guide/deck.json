@@ -1,0 +1,35 @@
+{
+  "title": "eSimplified Android SDK: Integration Guide",
+  "pdf": "eSimplified-Android-SDK-integration-guide.pdf",
+  "order": [
+    "cover",
+    "overview",
+    "journey",
+    "prerequisites",
+    "install",
+    "setup",
+    "browse",
+    "signin",
+    "tokenhook",
+    "pay",
+    "order",
+    "esim",
+    "manage",
+    "errors",
+    "golive",
+    "ref1",
+    "ref2",
+    "ref3",
+    "more"
+  ],
+  "faces": {
+    "open-sans": {
+      "family": "Open Sans",
+      "href": "https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap"
+    },
+    "jetbrains-mono": {
+      "family": "JetBrains Mono",
+      "href": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap"
+    }
+  }
+}

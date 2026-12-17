@@ -14,7 +14,9 @@ data class CustomerChangePassword(
     val password: String? = null,
     @SerialName("new_password")
     val newPassword: String,
-)
+) {
+    override fun toString(): String = "CustomerChangePassword(id=$id)"
+}
 
 @Serializable
 data class ChangePasswordResponse(

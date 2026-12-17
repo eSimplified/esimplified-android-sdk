@@ -84,7 +84,7 @@ class CountryRepositoryPopularTest {
 
         assertEquals(listOf("OM"), result.value.map { it.code })
         assertTrue(result.isStale)
-        assertTrue(result.failure is SdkError.NetworkError)
+        assertTrue(result.failure is SdkError.ApiError)
     }
 
     @Test

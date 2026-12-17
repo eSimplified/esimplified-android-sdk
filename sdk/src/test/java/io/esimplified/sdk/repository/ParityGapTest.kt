@@ -140,19 +140,6 @@ class ParityGapTest {
 
         assertNull(page.promoCode)
     }
-
-    @Test
-    fun `the packages page keeps its own cache entry from the plain list read`() = runTest {
-        enqueueJson(PACKAGES_WITH_PROMO)
-        enqueueJson(PACKAGES_WITH_PROMO)
-        val repo = PackagesRepositoryImpl(apiService, cache)
-        val destination = Destination(code = "AU", name = null, slug = null)
-
-        repo.getPackages(destination)
-        repo.getPackagesPage(destination)
-
-        assertEquals(2, mockWebServer.requestCount)
-    }
     // endregion
 
     // region Visa reward counts tell absent from zero

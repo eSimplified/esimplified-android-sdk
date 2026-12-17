@@ -7,6 +7,7 @@ import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.network.SdkCache
 import io.esimplified.sdk.repository.impl.OrdersRepositoryImpl
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -29,6 +30,8 @@ import org.junit.Before
 import org.junit.Test
 import retrofit2.Retrofit
 import retrofit2.create
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -485,6 +488,32 @@ class OrdersRepositoryImplTest {
     }
 
     @Test
+    fun `an order that settles after another customer signed in is not cached for them`() = runTest {
+        val customer = AtomicReference("user-a")
+        cache = SdkCache(owner = { customer.get() })
+        enqueueOrderDetail(status = "success", iccid = "8901")
+        enqueueOrderDetail(status = "success", iccid = "8901", bodyDelayMillis = 500)
+
+        val settling = async(Dispatchers.Default) { repo().awaitSettlement("uuid-1", 10.milliseconds, 30.seconds) }
+        withContext(Dispatchers.Default) {
+            assertNotNull(mockWebServer.takeRequest(10, TimeUnit.SECONDS))
+            assertNotNull(mockWebServer.takeRequest(10, TimeUnit.SECONDS))
+        }
+        customer.set("user-b")
+
+        assertTrue(settling.await() is OrderSettlement.Fulfilled)
+        assertNull(cache.getExpired<OrderDetail>("order_uuid-1")?.iccid)
+    }
+
+    @Test
+    fun `a zero interval is rejected with IllegalArgumentException before any request`() = runTest {
+        val thrown = runCatching { settle("uuid-1", interval = Duration.ZERO) }.exceptionOrNull()
+
+        assertTrue("Expected IllegalArgumentException, got $thrown", thrown is IllegalArgumentException)
+        assertEquals(0, mockWebServer.requestCount)
+    }
+
+    @Test
     fun `padded cancelled status is a failure`() = runTest {
         enqueueJson(PENDING_PROBE_JSON.replace("\"pending\"", "\" Cancelled \""))
         enqueueJson(PENDING_PROBE_JSON)
@@ -541,6 +570,7 @@ class OrdersRepositoryImplTest {
         status: String,
         paymentStatus: String? = null,
         iccid: String? = null,
+        bodyDelayMillis: Long = 0,
     ) {
         var body = ORDER_DETAIL_JSON.replace("ORDER_STATUS_PLACEHOLDER", status)
         val extras = buildString {
@@ -548,7 +578,7 @@ class OrdersRepositoryImplTest {
             if (paymentStatus != null) append("\"payment_status\": \"$paymentStatus\", ")
         }
         if (extras.isNotEmpty()) body = body.replaceFirst("{", "{ $extras")
-        enqueueJson(body)
+        enqueueJson(body, bodyDelayMillis)
     }
 
     private fun enqueueServerError() {
@@ -564,11 +594,12 @@ class OrdersRepositoryImplTest {
         )
     }
 
-    private fun enqueueJson(body: String) {
+    private fun enqueueJson(body: String, bodyDelayMillis: Long = 0) {
         mockWebServer.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .setHeader("Content-Type", "application/json")
+                .setBodyDelay(bodyDelayMillis, TimeUnit.MILLISECONDS)
                 .setBody(body)
         )
     }

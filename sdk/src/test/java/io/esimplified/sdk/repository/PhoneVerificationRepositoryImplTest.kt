@@ -67,7 +67,7 @@ class PhoneVerificationRepositoryImplTest {
 
         val failure = runCatching { repository.sendCode("+27821234567", PhoneOtpChannel.SMS) }.exceptionOrNull()
 
-        val error = failure as SdkError.NetworkError
+        val error = failure as SdkError.ApiError
         assertEquals(409, error.statusCode)
         assertTrue(error.hasApiCode(ApiErrorCode.PHONE_ALREADY_VERIFIED))
         assertEquals("Already verified elsewhere.", error.message)
@@ -96,7 +96,7 @@ class PhoneVerificationRepositoryImplTest {
             MockResponse().setResponseCode(400).setBody("""{"code":"invalid_code","detail":"Wrong code."}""")
         )
 
-        val failure = runCatching { repository.verifyCode("000000") }.exceptionOrNull() as SdkError.NetworkError
+        val failure = runCatching { repository.verifyCode("000000") }.exceptionOrNull() as SdkError.ApiError
 
         assertTrue(failure.hasApiCode(ApiErrorCode.INVALID_CODE))
     }

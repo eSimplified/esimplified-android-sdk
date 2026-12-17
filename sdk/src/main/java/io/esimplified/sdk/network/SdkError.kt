@@ -3,7 +3,7 @@ package io.esimplified.sdk.network
 import java.io.IOException
 
 sealed class SdkError(message: String, cause: Throwable? = null) : IOException(message, cause) {
-    class NetworkError(
+    class ApiError(
         val statusCode: Int,
         message: String,
         override val apiCode: String? = null,

@@ -44,7 +44,9 @@ data class Transaction(
     @SerialName("ephemeral_key") val ephemeralKey: String? = null,
     @SerialName("publishable_key") val publishableKey: String? = null,
     @SerialName("is_intent") val isIntent: Boolean = false,
-)
+) {
+    override fun toString(): String = "Transaction(orderId=$orderId, zeroCharge=$zeroCharge, isIntent=$isIntent)"
+}
 
 @Serializable
 data class PaymentResponse(

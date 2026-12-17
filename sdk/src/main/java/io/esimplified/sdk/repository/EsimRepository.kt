@@ -47,7 +47,7 @@ interface EsimRepository {
         cacheTTL: Duration = ESIM_LIST_TTL,
         includeBase64QrCode: Boolean = false,
     ): RepositoryResult<List<AssignedEsim>> =
-        RepositoryResult(getEsims(showLegacy, isPrimary, forceRefresh, cacheTTL, includeBase64QrCode))
+        listResultOf { getEsims(showLegacy, isPrimary, forceRefresh, cacheTTL, includeBase64QrCode) }
 
     suspend fun getActiveEsimsResult(
         showLegacy: Boolean? = null,
@@ -56,7 +56,7 @@ interface EsimRepository {
         cacheTTL: Duration = ESIM_LIST_TTL,
         includeBase64QrCode: Boolean = false,
     ): RepositoryResult<List<AssignedEsim>> =
-        RepositoryResult(getActiveEsims(showLegacy, isPrimary, forceRefresh, cacheTTL, includeBase64QrCode))
+        listResultOf { getActiveEsims(showLegacy, isPrimary, forceRefresh, cacheTTL, includeBase64QrCode) }
 
     suspend fun getArchivedEsimsResult(
         showLegacy: Boolean? = null,
@@ -65,7 +65,7 @@ interface EsimRepository {
         cacheTTL: Duration = ESIM_LIST_TTL,
         includeBase64QrCode: Boolean = false,
     ): RepositoryResult<List<AssignedEsim>> =
-        RepositoryResult(getArchivedEsims(showLegacy, isPrimary, forceRefresh, cacheTTL, includeBase64QrCode))
+        listResultOf { getArchivedEsims(showLegacy, isPrimary, forceRefresh, cacheTTL, includeBase64QrCode) }
 
     suspend fun getEsimByIccidResult(
         iccid: String,
@@ -73,7 +73,7 @@ interface EsimRepository {
         cacheTTL: Duration = ESIM_DETAILS_TTL,
         includeBase64QrCode: Boolean = false,
     ): RepositoryResult<AssignedEsim?> =
-        RepositoryResult(getEsimByIccid(iccid, forceRefresh, cacheTTL, includeBase64QrCode))
+        nullableResultOf { getEsimByIccid(iccid, forceRefresh, cacheTTL, includeBase64QrCode) }
     // endregion
 
     // region Writes
@@ -85,8 +85,6 @@ interface EsimRepository {
         isPrimary: Boolean? = null,
     )
 
-    suspend fun updateEsimPrimaryStatus(iccid: String, isPrimary: Boolean) =
-        updateEsim(iccid = iccid, isPrimary = isPrimary)
     // endregion
 
     // region Cache

@@ -2,8 +2,6 @@ package io.esimplified.sdk.repository.impl
 
 import io.esimplified.sdk.repository.CountryRepository
 
-import io.esimplified.sdk.model.Destination
-import io.esimplified.sdk.model.UserLocationResponse
 import io.esimplified.sdk.model.Country
 import io.esimplified.sdk.network.ApiService
 import io.esimplified.sdk.network.SdkCache
@@ -30,25 +28,6 @@ internal class CountryRepositoryImpl(
             apiService.getCountryList().results
         }
 
-    override suspend fun getCountriesBy(
-        destination: Destination,
-        forceRefresh: Boolean,
-        cacheTTL: Duration,
-    ): List<Country> = getCountriesByResult(destination, forceRefresh, cacheTTL).listOrThrow()
-
-    override suspend fun getCountriesByResult(
-        destination: Destination,
-        forceRefresh: Boolean,
-        cacheTTL: Duration,
-    ): RepositoryResult<List<Country>> =
-        cache.cachedListResult(countriesByKey(destination), forceRefresh, cacheTTL) {
-            apiService.getCountryListBy(
-                code = destination.code,
-                name = destination.name,
-                region = destination.region
-            ).results
-        }
-
     override suspend fun getPopularCountries(forceRefresh: Boolean, cacheTTL: Duration): List<Country> =
         getPopularCountriesResult(forceRefresh, cacheTTL).listOrThrow()
 
@@ -64,18 +43,10 @@ internal class CountryRepositoryImpl(
         apiRead { apiService.search(query = query).results }
     // endregion
 
-    // region Location
-    override suspend fun getUserLocation(): UserLocationResponse =
-        apiRead { apiService.getUserLocation() }
-    // endregion
-
     // region Cache
     override suspend fun invalidateCache() {
         cache.removeWithPrefix(COUNTRIES_KEY_PREFIX)
     }
-
-    private fun countriesByKey(destination: Destination): String =
-        "${COUNTRIES_KEY_PREFIX}by_${destination.code}_${destination.name}_${destination.region}"
     // endregion
 
     private companion object {

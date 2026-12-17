@@ -1,0 +1,19 @@
+<section id="errors" data-transition="fade">
+<p class="eyebrow">AFTER THE SALE</p>
+<h2>Handle errors the same way everywhere</h2>
+<div class="row">
+<div class="col wide">
+<p class="code">try {<br>&#160;&#160;loadStore()<br>} catch (error: SdkError) {<br>&#160;&#160;when (error) {<br>&#160;&#160;&#160;&#160;is SdkError.AuthenticationRequired -&gt;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 1</span><br>&#160;&#160;&#160;&#160;&#160;&#160;showSignIn()<br>&#160;&#160;&#160;&#160;is SdkError.NoInternetConnection -&gt;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 2</span><br>&#160;&#160;&#160;&#160;&#160;&#160;showOffline()<br>&#160;&#160;&#160;&#160;is SdkError.ApiError -&gt;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 3</span><br>&#160;&#160;&#160;&#160;&#160;&#160;showMessage(error.message)<br>&#160;&#160;&#160;&#160;else -&gt;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;<span class="mk">// 4</span><br>&#160;&#160;&#160;&#160;&#160;&#160;showGenericError()<br>&#160;&#160;}<br>}</p>
+</div>
+<div class="col">
+<div class="note"><p class="num">1</p><p class="ntxt">The session has ended. If no one is signed in now, show the sign-in screen.</p></div>
+<div class="note"><p class="num">2</p><p class="ntxt">No connection. Say so and offer a retry.</p></div>
+<div class="note"><p class="num">3</p><p class="ntxt">The platform said no. Its message is written for customers, so show it.</p></div>
+<div class="note"><p class="num">4</p><p class="ntxt">Anything else: show your own general message and log the error.</p></div>
+<p class="callout">A refused payment is an <b>SdkError.ApiError</b> too. Its <b>apiCode</b> says why, such as VALIDATION_ERROR.</p>
+</div>
+</div>
+<p class="foot">eSimplified Android SDK · Integration guide</p>
+<img class="logo" src="images/logo.png" alt="eSimplified">
+<aside>Every failure from the SDK is an SdkError, payments and loyalty points included, so one handler covers the whole app. A cancelled coroutine throws CancellationException as usual; let it through. In the code, loadStore() stands for any of your own functions that call the SDK. A cached read, such as getEsims, throws only when it has nothing saved to fall back on; if it has an older saved answer, it returns that instead. Each cached read also has a version ending in Result, such as getEsimsResult, which never throws for a network failure and tells you whether the data is old and why. Other calls, such as search, fetchProfile and the payment calls, have no Result version. AuthenticationRequired can also reach a request that was started before another customer signed in; that customer stays signed in, so check EsimplifiedSdk.sessionManager.isAuthenticated() before showing the sign-in screen. When the platform names a business reason, such as a phone number that still needs verifying, error.apiCode carries it so the app can react.</aside>
+</section>

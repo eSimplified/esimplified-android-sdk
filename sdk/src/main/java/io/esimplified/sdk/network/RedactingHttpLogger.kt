@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Response
 import okio.Buffer
@@ -19,7 +20,7 @@ internal class RedactingHttpLogger : Interceptor {
         val request = chain.request()
         val startNanos = System.nanoTime()
 
-        SdkLog.d("$TAG --> ${request.method} ${request.url}")
+        SdkLog.d("$TAG --> ${request.method} ${redactUrl(request.url)}")
         request.headers.forEach { (name, value) ->
             SdkLog.d("$TAG $name: ${redactHeaderValue(name, value)}")
         }
@@ -40,7 +41,7 @@ internal class RedactingHttpLogger : Interceptor {
         }
 
         val durationMs = (System.nanoTime() - startNanos) / 1_000_000
-        SdkLog.d("$TAG <-- ${response.code} ${response.message} ${request.url} (${durationMs}ms)")
+        SdkLog.d("$TAG <-- ${response.code} ${response.message} ${redactUrl(request.url)} (${durationMs}ms)")
         response.headers.forEach { (name, value) ->
             SdkLog.d("$TAG $name: ${redactHeaderValue(name, value)}")
         }
@@ -57,6 +58,14 @@ internal class RedactingHttpLogger : Interceptor {
         return response
     }
 
+    private fun redactUrl(url: HttpUrl): String {
+        val sensitive = url.queryParameterNames.filter { SENSITIVE_BODY_KEYS.contains(it.lowercase()) }
+        if (sensitive.isEmpty()) return url.toString()
+        val builder = url.newBuilder()
+        sensitive.forEach { builder.setQueryParameter(it, REDACTED) }
+        return builder.build().toString()
+    }
+
     private fun redactHeaderValue(name: String, value: String): String =
         if (SENSITIVE_HEADERS.contains(name.lowercase())) REDACTED else value
 
@@ -65,16 +74,19 @@ internal class RedactingHttpLogger : Interceptor {
         return when {
             contentType.contains("json", ignoreCase = true) -> redactJsonBody(raw)
             contentType.contains("x-www-form-urlencoded", ignoreCase = true) -> redactFormBody(raw)
+            raw.looksLikeJson() -> redactJsonBody(raw)
             else -> raw
         }
     }
+
+    private fun String.looksLikeJson(): Boolean = trimStart().let { it.startsWith("{") || it.startsWith("[") }
 
     private fun redactJsonBody(raw: String): String {
         return try {
             val element = jsonParser.parseToJsonElement(raw)
             jsonParser.encodeToString(JsonElement.serializer(), redactJsonElement(element))
         } catch (_: Exception) {
-            raw
+            "$REDACTED (not valid JSON, ${raw.toByteArray().size} bytes)"
         }
     }
 
@@ -150,6 +162,8 @@ internal class RedactingHttpLogger : Interceptor {
             "voucher_code",
             "promo_code",
             "pin",
+            "mobile_number",
+            "phone",
         )
 
         val jsonParser = Json {

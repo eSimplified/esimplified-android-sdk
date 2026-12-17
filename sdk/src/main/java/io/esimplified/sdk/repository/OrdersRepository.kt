@@ -6,7 +6,6 @@ import io.esimplified.sdk.model.OrderSettlement
 import io.esimplified.sdk.model.OrdersPage
 import io.esimplified.sdk.model.isFulfilled
 import io.esimplified.sdk.model.isSettlementFailure
-import io.esimplified.sdk.network.SdkError
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -28,6 +27,14 @@ interface OrdersRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = ORDER_DETAIL_TTL,
     ): OrderDetail
+
+    suspend fun getOrdersPage(
+        limit: Int = ORDERS_PAGE_LIMIT,
+        offset: Int = 0,
+        withLoyaltyPoints: Boolean = false,
+        forceRefresh: Boolean = false,
+        cacheTTL: Duration = ORDERS_LIST_TTL,
+    ): OrdersPage
     // endregion
 
     // region Result reads
@@ -36,20 +43,20 @@ interface OrdersRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = ORDERS_LIST_TTL,
     ): RepositoryResult<List<OrderHistoryItem>> =
-        RepositoryResult(
+        listResultOf {
             getOrderHistory(
                 withLoyaltyPoints = withLoyaltyPoints,
                 forceRefresh = forceRefresh,
                 cacheTTL = cacheTTL,
             )
-        )
+        }
 
     suspend fun getOrderDetailsResult(
         orderUuid: String,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = ORDER_DETAIL_TTL,
     ): RepositoryResult<OrderDetail?> =
-        RepositoryResult(getOrderDetails(orderUuid, forceRefresh, cacheTTL))
+        nullableResultOf { getOrderDetails(orderUuid, forceRefresh, cacheTTL) }
 
     suspend fun getOrdersPageResult(
         limit: Int = ORDERS_PAGE_LIMIT,
@@ -61,8 +68,7 @@ interface OrdersRepository {
     // endregion
 
     // region Invoice
-    suspend fun getOrderInvoice(orderUuid: String): ByteArray =
-        throw SdkError.NetworkError(501, "Invoice download is not implemented by this repository")
+    suspend fun getOrderInvoice(orderUuid: String): ByteArray
     // endregion
 
     // region Settlement

@@ -65,6 +65,17 @@ jobs:
             echo 'RELEASE_NOTES_EOF'
           } >> "$GITHUB_OUTPUT"
 
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build the API reference and the PDF
+        run: |
+          pip install markdown
+          .github/scripts/build-docs.sh "${{ needs.check.outputs.version }}" build/release-docs
+
       - name: Tag and publish the release
         uses: softprops/action-gh-release@v2
         with:
@@ -72,3 +83,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ needs.check.outputs.version }}
           body: ${{ steps.notes.outputs.body }}
+          files: |
+            docs/releases/${{ needs.check.outputs.version }}/*.pdf
+            build/release-docs/*.pdf
+            build/release-docs/*.zip

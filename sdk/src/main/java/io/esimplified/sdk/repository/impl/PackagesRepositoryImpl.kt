@@ -22,37 +22,12 @@ internal class PackagesRepositoryImpl(
 ) : PackagesRepository {
 
     // region Packages
-    override suspend fun getPackages(
-        destination: Destination,
-        forceRefresh: Boolean,
-        cacheTTL: Duration,
-        promoCode: String?,
-    ): List<PackagePlan> = getPackagesResult(destination, forceRefresh, cacheTTL, promoCode).listOrThrow()
-
-    override suspend fun getPackagesResult(
-        destination: Destination,
-        forceRefresh: Boolean,
-        cacheTTL: Duration,
-        promoCode: String?,
-    ): RepositoryResult<List<PackagePlan>> {
-        val appliedPromoCode = promoCode.orNullIfBlank()
-        return cache.cachedListResult(packagesKey(destination, appliedPromoCode), forceRefresh, cacheTTL) {
-            apiService.getPackageListBy(
-                code = destination.code,
-                name = destination.name,
-                slug = destination.slug,
-                promoCode = appliedPromoCode,
-            ).results
-        }
-    }
-
     override suspend fun getPackagesPage(
         destination: Destination,
         forceRefresh: Boolean,
         cacheTTL: Duration,
         promoCode: String?,
-    ): PackagesPage =
-        getPackagesPageResult(destination, forceRefresh, cacheTTL, promoCode).value ?: PackagesPage()
+    ): PackagesPage = pageResult(destination, forceRefresh, cacheTTL, promoCode).valueOrThrow()
 
     override suspend fun getPackagesPageResult(
         destination: Destination,
@@ -60,8 +35,22 @@ internal class PackagesRepositoryImpl(
         cacheTTL: Duration,
         promoCode: String?,
     ): RepositoryResult<PackagesPage> {
+        val result = pageResult(destination, forceRefresh, cacheTTL, promoCode)
+        return RepositoryResult(
+            value = result.value ?: PackagesPage(),
+            isStale = result.isStale,
+            failure = result.failure,
+        )
+    }
+
+    private suspend fun pageResult(
+        destination: Destination,
+        forceRefresh: Boolean,
+        cacheTTL: Duration,
+        promoCode: String?,
+    ): RepositoryResult<PackagesPage?> {
         val appliedPromoCode = promoCode.orNullIfBlank()
-        val result = cache.cachedResult<PackagesPage>(
+        return cache.cachedResult<PackagesPage>(
             packagesPageKey(destination, appliedPromoCode),
             forceRefresh,
             cacheTTL,
@@ -78,11 +67,6 @@ internal class PackagesRepositoryImpl(
                 promoCode = response.promoCode,
             )
         }
-        return RepositoryResult(
-            value = result.value ?: PackagesPage(),
-            isStale = result.isStale,
-            failure = result.failure,
-        )
     }
 
     override suspend fun getTopUpPackages(
@@ -123,10 +107,6 @@ internal class PackagesRepositoryImpl(
         cache.removeWithPrefix(PACKAGES_KEY_PREFIX)
         cache.removeWithPrefix(CHECK_STOCK_KEY_PREFIX)
     }
-
-    private fun packagesKey(destination: Destination, promoCode: String?): String =
-        "$PACKAGES_KEY_PREFIX${destination.code}_${destination.name}_${destination.slug}" +
-            promoKeySuffix(promoCode)
 
     private fun packagesPageKey(destination: Destination, promoCode: String?): String =
         "${PACKAGES_KEY_PREFIX}page_${destination.code}_${destination.name}_${destination.slug}" +

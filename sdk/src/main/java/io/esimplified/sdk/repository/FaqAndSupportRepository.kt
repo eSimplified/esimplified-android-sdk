@@ -18,19 +18,19 @@ interface FaqAndSupportRepository {
         language: String,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = FAQS_TTL,
-    ): ContentDocument? = fetchTermsResult(language, forceRefresh, cacheTTL).value
+    ): ContentDocument
 
     suspend fun fetchPrivacy(
         language: String,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = FAQS_TTL,
-    ): ContentDocument? = fetchPrivacyResult(language, forceRefresh, cacheTTL).value
+    ): ContentDocument
 
     suspend fun fetchFaqs(
         language: String,
         forceRefresh: Boolean = false,
         cacheTTL: Duration = FAQS_TTL,
-    ): ContentDocument? = fetchFaqsResult(language, forceRefresh, cacheTTL).value
+    ): ContentDocument
     // endregion
 
     // region Result reads
@@ -39,7 +39,7 @@ interface FaqAndSupportRepository {
         forceRefresh: Boolean = false,
         cacheTTL: Duration = FAQS_TTL,
     ): RepositoryResult<List<Faq>> =
-        RepositoryResult(fetchDestinationFaqs(countryNameSlug, forceRefresh, cacheTTL))
+        listResultOf { fetchDestinationFaqs(countryNameSlug, forceRefresh, cacheTTL) }
 
     suspend fun fetchTermsResult(
         language: String,
