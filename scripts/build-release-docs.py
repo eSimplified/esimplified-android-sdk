@@ -17,6 +17,10 @@ GUIDE_PDF = ROOT / "docs" / f"eSimplified-{PLATFORM}-SDK-integration-guide.pdf"
 LOGO = ROOT / "docs" / "integration-guide" / "images" / "logo.png"
 PARTS = [("Developer guide", "README.md"), ("API reference", "SDK_API_REFERENCE.md"), ("Migration guide", "MIGRATION.md")]
 INTERNAL_SECTIONS = ("Release history", "Releasing", "Tech Stack", "License")
+FONTS = (
+    "https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap",
+    "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap",
+)
 
 CSS = """
 @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
@@ -41,7 +45,7 @@ h3 { font-size: 11.5pt; margin: 6mm 0 2mm; page-break-after: avoid; }
 h4 { font-size: 10pt; margin: 4mm 0 1.5mm; page-break-after: avoid; }
 p, li { orphans: 3; widows: 3; }
 a { color: #2673B8; }
-code { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 8.4pt; background: #F5F5F5; padding: 0.3mm 1mm; border-radius: 1mm; overflow-wrap: anywhere; }
+code { font-family: 'JetBrains Mono', Menlo, Consolas, monospace; font-size: 8.4pt; background: #F5F5F5; padding: 0.3mm 1mm; border-radius: 1mm; overflow-wrap: anywhere; }
 pre { background: #F5F5F5; border-left: 1mm solid #49BEC6; padding: 3mm; border-radius: 1mm; white-space: pre-wrap; overflow-wrap: anywhere; page-break-inside: auto; }
 pre code { background: none; padding: 0; font-size: 7.8pt; line-height: 1.4; }
 table { border-collapse: collapse; width: 100%; margin: 3mm 0; font-size: 8.4pt; table-layout: auto; }
@@ -131,9 +135,10 @@ def page_html(version):
         sections.append(f'<section class="part"><h1 id="part{index}">Part {index}. {title}</h1>{body}</section>')
         contents.append(f'<div class="toc-part"><a href="#part{index}">Part {index}. {title}</a>{toc}</div>')
     logo = base64.b64encode(LOGO.read_bytes()).decode()
+    fonts = "".join(f'<link rel="stylesheet" href="{href}">' for href in FONTS)
     return (
         f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>eSimplified {PLATFORM} SDK {version}</title>'
-        f"<style>{CSS}</style></head><body>"
+        f"{fonts}<style>{CSS}</style></head><body>"
         f'<div class="cover"><img src="data:image/png;base64,{logo}"><h1>eSimplified {PLATFORM} SDK</h1>'
         f'<p>Full documentation, version {version}</p><div class="rule"></div>'
         f"<p>Developer guide, API reference and migration guide</p></div>"
@@ -153,6 +158,7 @@ def build_documentation(version, output):
                 "--disable-gpu",
                 "--no-sandbox",
                 "--no-pdf-header-footer",
+                "--virtual-time-budget=15000",
                 f"--print-to-pdf={output}",
                 html.as_uri(),
             ],

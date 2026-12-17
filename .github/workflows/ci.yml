@@ -7,7 +7,55 @@ on:
     branches: [main]
 
 jobs:
+  refresh-docs:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      committed: ${{ steps.commit.outputs.committed }}
+    env:
+      DOCS_BOT_CLIENT_ID: ${{ secrets.DOCS_BOT_CLIENT_ID }}
+    steps:
+      - name: Sign in as the docs bot
+        id: bot
+        if: env.DOCS_BOT_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.DOCS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.DOCS_BOT_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+          token: ${{ steps.bot.outputs.token || github.token }}
+
+      - name: Regenerate the generated documentation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/docs-venv"
+          "$RUNNER_TEMP/docs-venv/bin/pip" install --quiet markdown==3.10.2
+          "$RUNNER_TEMP/docs-venv/bin/python" scripts/refresh-docs.py
+
+      - name: Commit it to the pull request
+        id: commit
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git add README.md SDK_API_REFERENCE.md docs
+          if git diff --cached --quiet; then
+            echo "committed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: regenerate the documentation for this change"
+          git push origin "HEAD:refs/heads/$HEAD_REF"
+          echo "committed=true" >> "$GITHUB_OUTPUT"
+
   semver:
+    needs: refresh-docs
+    if: ${{ !cancelled() && needs.refresh-docs.outputs.committed != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +116,8 @@ jobs:
           exit 1
 
   docs:
+    needs: refresh-docs
+    if: ${{ !cancelled() && needs.refresh-docs.outputs.committed != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,6 +154,8 @@ jobs:
             ${{ runner.temp }}/eSimplified-Android-SDK-documentation.pdf
 
   test:
+    needs: refresh-docs
+    if: ${{ !cancelled() && needs.refresh-docs.outputs.committed != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -158,6 +210,8 @@ jobs:
           exit $status
 
   device:
+    needs: refresh-docs
+    if: ${{ !cancelled() && needs.refresh-docs.outputs.committed != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
